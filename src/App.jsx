@@ -1,4 +1,4 @@
-import { useState, useEffect, useMemo, useCallback } from 'react'
+import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { supabase } from './lib/supabaseClient'
 import Shell from './components/layout/Shell'
 import AuthScreen from './components/auth/AuthScreen'
@@ -28,6 +28,7 @@ import { usePushSubscription } from './lib/usePushSubscription'
 import { disablePush } from './lib/pushSubscription'
 import { isDesktopApp } from './lib/platform'
 import { onDesktopEvent, toggleQuickPanelWindow } from './lib/desktop'
+import { CourseColorsProvider, ensureCourseColors, listCourses } from './lib/courseColors'
 import { fetchPreferences, upsertPreferences } from './lib/preferencesRepo'
 import { loadAssignments, loadSettings, saveSettings, DEFAULT_SETTINGS } from './lib/storage'
 import { sampleSchedule } from './data/sampleData'
@@ -100,6 +101,11 @@ function App() {
   const [settingsError,      setSettingsError]       = useState(null)
   const [schedule,          setSchedule]          = useState(sampleSchedule)
   const [settings,          setSettings]          = useState(() => loadSettings())
+  // Latest settings, readable synchronously in updateSettings.
+  const settingsRef = useRef(settings)
+  settingsRef.current = settings
+  // Cloud preferences have loaded for this user id (gates course color auto-assign).
+  const [prefsLoadedFor,    setPrefsLoadedFor]    = useState(null)
 
   // ── Migration state ──────────────────────────────────────────────────────
   const [localAssignments,    setLocalAssignments]    = useState([])
@@ -196,6 +202,7 @@ function App() {
     fetchPreferences()
       .then(prefs => {
         if (cancelled) return
+        setPrefsLoadedFor(sessionUserId)
         if (prefs) {
           setSettings(prev => ({ ...prev, ...prefs }))
         } else {
@@ -209,6 +216,15 @@ function App() {
       })
     return () => { cancelled = true }
   }, [sessionUserId])
+
+  // ── Course colors ────────────────────────────────────────────────────────
+  // Give each new course the next free palette slot and save it, so its color
+  // stays put. Waits for cloud preferences so saved colors aren't overwritten.
+  useEffect(() => {
+    if (!sessionUserId || prefsLoadedFor !== sessionUserId || !assignmentsLoaded) return
+    const next = ensureCourseColors(settings.courseColors, listCourses(assignments))
+    if (next !== settings.courseColors) updateSettings({ courseColors: next })
+  }, [sessionUserId, prefsLoadedFor, assignmentsLoaded, assignments, settings.courseColors])
 
   // ── Migration handlers ───────────────────────────────────────────────────
   async function handleMigrateLocal() {
@@ -245,11 +261,11 @@ function App() {
   }
 
   async function updateSettings(patch) {
-    let next
-    setSettings(prev => {
-      next = { ...prev, ...patch }
-      return next
-    })
+    // Don't read the merged value out of a setSettings updater: React may defer
+    // it (e.g. when called from an effect), leaving it undefined here.
+    const next = { ...settingsRef.current, ...patch }
+    settingsRef.current = next
+    setSettings(prev => ({ ...prev, ...patch }))
     if (!sessionUserId) return
     try {
       await upsertPreferences(sessionUserId, next)
@@ -496,11 +512,19 @@ function App() {
     ),
     calendar: <CalendarView assignments={viewAssignments} />,
     progress: <ProgressView focusSessions={focusSessions} assignments={viewAssignments} error={focusError} />,
-    settings:  <SettingsView settings={settings} updateSettings={updateSettings} pushStatus={pushStatus} />,
+    settings: (
+      <SettingsView
+        settings={settings}
+        updateSettings={updateSettings}
+        pushStatus={pushStatus}
+        courses={listCourses(assignments)}
+        onBrightspaceSynced={() => fetchAssignments().then(setAssignments).catch(() => {})}
+      />
+    ),
   }
 
   return (
-    <>
+    <CourseColorsProvider value={settings.courseColors}>
       <Shell
         activeView={activeView}
         setActiveView={setActiveView}
@@ -525,7 +549,7 @@ function App() {
         focusToday={focusToday}
         initialTab={focus.timer ? 'focus' : 'today'}
       />
-    </>
+    </CourseColorsProvider>
   )
 }
 

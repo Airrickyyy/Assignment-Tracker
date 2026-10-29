@@ -1,5 +1,6 @@
 import { daysUntil } from '../../lib/assignmentStatus'
 import './UpcomingDeadlines.css'
+import { CourseSwatch } from '../../lib/courseColors'
 
 function formatDate(dateStr) {
   return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
@@ -34,7 +35,7 @@ function UpcomingDeadlines({ assignments, today }) {
               <div className={`deadline-priority priority--${a.priority}`} aria-hidden="true" />
               <div className="deadline-info">
                 <span className="deadline-title">{a.title}</span>
-                <span className="deadline-course">{a.course}</span>
+                <span className="deadline-course"><CourseSwatch course={a.course} />{a.course}</span>
               </div>
               <div className="deadline-meta">
                 <span className="deadline-date">{formatDate(a.dueDate)}</span>

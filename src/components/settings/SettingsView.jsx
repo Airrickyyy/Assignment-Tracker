@@ -1,4 +1,13 @@
+import { useCallback, useEffect, useState } from 'react'
 import { DEFAULT_SETTINGS } from '../../lib/storage'
+import {
+  fetchBrightspaceStatus,
+  normalizeFeedUrl,
+  removeBrightspaceFeed,
+  saveBrightspaceFeed,
+  syncBrightspaceNow,
+} from '../../lib/brightspaceRepo'
+import { COURSE_PALETTE, courseKey } from '../../lib/courseColors'
 import { isDesktopApp } from '../../lib/platform'
 import './SettingsView.css'
 
@@ -205,9 +214,195 @@ function DesktopNotifSection({ settings, updateSettings, pushStatus }) {
   )
 }
 
-function SettingsView({ settings, updateSettings, pushStatus }) {
+function CourseColorsSection({ courses, courseColors, updateSettings }) {
+  const [selected, setSelected] = useState('')
+  // The chosen course may disappear when its last assignment is deleted.
+  const course = courses.includes(selected) ? selected : ''
+  const current = course ? courseColors?.[courseKey(course)] : undefined
+
+  function pick(slot) {
+    updateSettings({ courseColors: { ...courseColors, [courseKey(course)]: slot } })
+  }
+
+  return (
+    <SettingsSection
+      title="Courses"
+      description="Each course gets a color automatically."
+    >
+      {courses.length === 0 ? (
+        <p className="notif-hint course-colors-empty">Courses appear here once you have assignments.</p>
+      ) : (
+        <>
+          <SettingsRow label="Change course color">
+            <select
+              className="form-input form-select course-color-select"
+              aria-label="Course"
+              value={course}
+              onChange={e => setSelected(e.target.value)}
+            >
+              <option value="">Choose a course…</option>
+              {courses.map(c => <option key={c} value={c}>{c}</option>)}
+            </select>
+          </SettingsRow>
+          {course && (
+            <div className="course-color-picker" role="radiogroup" aria-label={`Color for ${course}`}>
+              {COURSE_PALETTE.map((c, i) => (
+                <button
+                  key={c.hex}
+                  type="button"
+                  role="radio"
+                  aria-checked={current === i}
+                  aria-label={c.name}
+                  title={c.name}
+                  className={`course-color-option${current === i ? ' is-selected' : ''}`}
+                  style={{ '--swatch': c.hex }}
+                  onClick={() => pick(i)}
+                />
+              ))}
+            </div>
+          )}
+        </>
+      )}
+    </SettingsSection>
+  )
+}
+
+function formatSyncedAt(iso) {
+  if (!iso) return 'Not synced yet'
+  return `Last synced ${new Date(iso).toLocaleString(undefined, {
+    month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit',
+  })}`
+}
+
+function BrightspaceSection({ onSynced }) {
+  // undefined = loading, null = no link saved, object = connected
+  const [status,  setStatus]  = useState(undefined)
+  const [editing, setEditing] = useState(false)
+  const [input,   setInput]   = useState('')
+  const [busy,    setBusy]    = useState(false)
+  const [notice,  setNotice]  = useState(null) // { tone: 'ok' | 'error', text }
+
+  const refresh = useCallback(() => (
+    fetchBrightspaceStatus()
+      .then(setStatus)
+      .catch(() => {
+        setStatus(null)
+        setNotice({ tone: 'error', text: 'Could not load Brightspace status. Has migration 006 been run?' })
+      })
+  ), [])
+
+  useEffect(() => { refresh() }, [refresh])
+
+  async function runSync() {
+    setBusy(true)
+    setNotice(null)
+    const result = await syncBrightspaceNow()
+    setNotice({ tone: result?.ok ? 'ok' : 'error', text: result?.message ?? 'Sync finished.' })
+    if (result?.ok) onSynced?.()
+    await refresh()
+    setBusy(false)
+  }
+
+  async function connect(e) {
+    e.preventDefault()
+    const url = normalizeFeedUrl(input)
+    if (!url) {
+      setNotice({ tone: 'error', text: 'That doesn\'t look like a Brightspace calendar link (it should contain /d2l/le/calendar/feed/).' })
+      return
+    }
+    setBusy(true)
+    setNotice(null)
+    try {
+      await saveBrightspaceFeed(url)
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not save the link. Check it and try again.' })
+      setBusy(false)
+      return
+    }
+    setInput('')
+    setEditing(false)
+    await runSync()
+  }
+
+  async function disconnect() {
+    setBusy(true)
+    setNotice(null)
+    try {
+      await removeBrightspaceFeed()
+      setNotice({ tone: 'ok', text: 'Disconnected. Imported assignments were kept.' })
+      await refresh()
+    } catch {
+      setNotice({ tone: 'error', text: 'Could not disconnect. Try again.' })
+    }
+    setBusy(false)
+  }
+
+  const connected = status != null
+  const showForm  = status === null || editing
+
+  return (
+    <SettingsSection
+      title="Brightspace"
+      description="Import due dates from your Brightspace calendar. JARVIS checks for new and changed deadlines every few hours."
+    >
+      {connected && (
+        <SettingsRow
+          label="Calendar feed"
+          description={`${formatSyncedAt(status.lastSyncedAt)}${status.lastMessage ? ` · ${status.lastMessage}` : ''}`}
+        >
+          <div className="notif-granted-controls">
+            {status.lastStatus === 'error'
+              ? <span className="notif-status-tag notif-status-tag--error">Error</span>
+              : <span className="notif-status-tag notif-status-tag--ok">Connected</span>}
+            <button className="btn-notif-test" onClick={runSync} disabled={busy}>
+              {busy ? 'Syncing…' : 'Sync now'}
+            </button>
+            <button className="btn-notif-test" onClick={() => setEditing(v => !v)} disabled={busy}>
+              {editing ? 'Cancel' : 'Change link'}
+            </button>
+            <button className="btn-notif-test" onClick={disconnect} disabled={busy}>
+              Disconnect
+            </button>
+          </div>
+        </SettingsRow>
+      )}
+
+      {showForm && status !== undefined && (
+        <form className="bs-connect" onSubmit={connect}>
+          <p className="bs-steps">
+            In Brightspace, open <strong>Calendar</strong> → <strong>Subscribe</strong> → choose{' '}
+            <strong>All Courses</strong>, then copy the link and paste it here. The link is private, like a
+            password: JARVIS stores it on the server and never shows it again.
+          </p>
+          <div className="bs-connect-row">
+            <input
+              className="form-input"
+              type="password"
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="https://brightspace…/d2l/le/calendar/feed/user/feed.ics?token=…"
+              value={input}
+              onChange={e => setInput(e.target.value)}
+              aria-label="Brightspace calendar feed link"
+            />
+            <button className="btn-notif-request" type="submit" disabled={busy || !input.trim()}>
+              {busy ? 'Connecting…' : 'Connect'}
+            </button>
+          </div>
+        </form>
+      )}
+
+      {notice && (
+        <p className={`notif-hint bs-notice bs-notice--${notice.tone}`} role="status">{notice.text}</p>
+      )}
+    </SettingsSection>
+  )
+}
+
+function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBrightspaceSynced }) {
   function reset() {
-    updateSettings({ ...DEFAULT_SETTINGS })
+    // Course colors are kept: they're tied to courses, not a preference.
+    updateSettings({ ...DEFAULT_SETTINGS, courseColors: settings.courseColors })
   }
 
   return (
@@ -261,6 +456,14 @@ function SettingsView({ settings, updateSettings, pushStatus }) {
       >
         <DesktopNotifSection settings={settings} updateSettings={updateSettings} pushStatus={pushStatus} />
       </SettingsSection>
+
+      <CourseColorsSection
+        courses={courses}
+        courseColors={settings.courseColors}
+        updateSettings={updateSettings}
+      />
+
+      <BrightspaceSection onSynced={onBrightspaceSynced} />
 
       <SettingsSection
         title="Data"

@@ -7,6 +7,7 @@ function toFrontend(row) {
     defaultPriority:          row.default_priority,
     showCompletedOnDashboard: row.show_completed_on_dashboard,
     overdueReminder:          row.overdue_reminder,
+    courseColors:             row.course_colors ?? {},
   }
 }
 
@@ -16,6 +17,7 @@ function toDb(userId, settings) {
     default_priority:            settings.defaultPriority,
     show_completed_on_dashboard: settings.showCompletedOnDashboard,
     overdue_reminder:            settings.overdueReminder,
+    course_colors:               settings.courseColors ?? {},
     updated_at:                  new Date().toISOString(),
   }
 }

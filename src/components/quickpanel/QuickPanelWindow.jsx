@@ -7,6 +7,7 @@ import { loadSettings } from '../../lib/storage'
 import { hideCurrentWindow, onDesktopEvent, showMainWindow } from '../../lib/desktop'
 import { useFocusTimer } from '../../lib/useFocusTimer'
 import { fetchFocusSessions, logFocusSession } from '../../lib/focusRepo'
+import { CourseColorsProvider } from '../../lib/courseColors'
 import QuickPanel from './QuickPanel'
 
 /**
@@ -77,6 +78,8 @@ function QuickPanelWindow() {
   }, [])
 
   const view = useMemo(() => withEffectiveStatus(assignments), [assignments, shownCount])
+  // The main window saves settings (incl. course colors) to shared localStorage.
+  const courseColors = useMemo(() => loadSettings().courseColors, [shownCount])
 
   async function toggle(id) {
     const existing = assignments.find(a => a.id === id)
@@ -116,19 +119,21 @@ function QuickPanelWindow() {
       {session ? (
         <>
           {error && <p className="qp-window-error" role="alert">Couldn’t reach JARVIS: {error}</p>}
-          <QuickPanel
-            key={shownCount}
-            assignments={view}
-            loading={loading}
-            defaultPriority={defaultPriority}
-            onToggle={toggle}
-            onAdd={add}
-            onNavigate={openInMain}
-            onClose={hideCurrentWindow}
-            focus={focus}
-            focusToday={focusToday}
-            initialTab={focus.timer ? 'focus' : 'today'}
-          />
+          <CourseColorsProvider value={courseColors}>
+            <QuickPanel
+              key={shownCount}
+              assignments={view}
+              loading={loading}
+              defaultPriority={defaultPriority}
+              onToggle={toggle}
+              onAdd={add}
+              onNavigate={openInMain}
+              onClose={hideCurrentWindow}
+              focus={focus}
+              focusToday={focusToday}
+              initialTab={focus.timer ? 'focus' : 'today'}
+            />
+          </CourseColorsProvider>
         </>
       ) : (
         <div className="qp qp-signed-out">

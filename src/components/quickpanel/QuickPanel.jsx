@@ -2,6 +2,7 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { buildQuickPanelData, dueLabel, shiftDays } from '../../lib/quickPanel'
 import { BREAK_MIN, FOCUS_PRESETS_MIN, formatClock } from '../../lib/focusTimer'
 import './QuickPanel.css'
+import { CourseSwatch } from '../../lib/courseColors'
 
 // Host-agnostic: no overlay, routing or window assumptions. The web app wraps
 // it in QuickPanelOverlay; the Phase 5B desktop app will host it in its own
@@ -69,7 +70,7 @@ function AssignmentRow({ assignment, today, busy, onComplete, onOpen }) {
       <span className={`qp-dot qp-dot--${assignment.priority}`} aria-hidden="true" />
       <span className="qp-row-main">
         <span className="qp-row-title">{assignment.title}</span>
-        {assignment.course && <span className="qp-row-course">{assignment.course}</span>}
+        {assignment.course && <span className="qp-row-course"><CourseSwatch course={assignment.course} />{assignment.course}</span>}
       </span>
       <span className={`qp-row-due${overdue ? ' qp-row-due--overdue' : ''}`}>
         {dueLabel(assignment.dueDate, today)}

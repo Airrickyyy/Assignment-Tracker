@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import './CalendarView.css'
+import { CourseSwatch, colorForCourse, useCourseColors } from '../../lib/courseColors'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTH_NAMES = [
@@ -54,6 +55,7 @@ function CalendarView({ assignments = [] }) {
   const [viewYear,  setViewYear]  = useState(today.getFullYear())
   const [viewMonth, setViewMonth] = useState(today.getMonth())
   const [selectedKey, setSelectedKey] = useState(null)
+  const courseColors = useCourseColors()
 
   const todayKey = formatDateKey(today)
   const days = getCalendarDays(viewYear, viewMonth)
@@ -211,12 +213,18 @@ function CalendarView({ assignments = [] }) {
           <ul className="cal-detail-list">
             {panelAssignments.map(a => (
               <li key={a.id} className="cal-detail-item">
-                <div className={`cal-detail-bar priority--${a.priority}`} aria-hidden="true" />
+                {/* Course color; priority color for courses without one. */}
+                <div
+                  className={`cal-detail-bar priority--${a.priority}`}
+                  style={colorForCourse(courseColors, a.course) ? { background: colorForCourse(courseColors, a.course) } : undefined}
+                  aria-hidden="true"
+                />
                 <div className="cal-detail-info">
                   <span className="cal-detail-title">{a.title}</span>
                   <span className="cal-detail-meta">
                     {!selectedKey && new Date(a.dueDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
                     {!selectedKey && ' · '}
+                    <CourseSwatch course={a.course} />
                     {a.course}
                     {a.points != null ? ` · ${a.points} pts` : ''}
                     {a.estimatedHours != null ? ` · ${a.estimatedHours}h est.` : ''}

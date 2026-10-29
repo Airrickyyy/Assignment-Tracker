@@ -129,7 +129,15 @@ fn register_panel_shortcut(app: &tauri::App) -> Result<(), Box<dyn std::error::E
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    // Launching JARVIS again (Start menu, taskbar) focuses the running app
+    // instead of starting a second copy with its own tray icon. Must be the
+    // first plugin registered.
+    #[cfg(desktop)]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
+        show_main_window(app, None);
+    }));
+    builder
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

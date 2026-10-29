@@ -243,3 +243,87 @@
   padding: 4px 4px 0;
   line-height: 1.6;
 }
+
+/* ── Brightspace feed ───────────────────────────────────────────── */
+.bs-connect {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 14px 20px;
+}
+
+.bs-steps {
+  font-size: 12px;
+  color: var(--text-muted);
+  line-height: 1.5;
+}
+
+.bs-steps strong {
+  color: var(--text-secondary);
+  font-weight: 500;
+}
+
+.bs-connect-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+}
+
+.bs-connect-row .form-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.bs-connect-row .btn-notif-request {
+  flex-shrink: 0;
+}
+
+.bs-notice--ok    { color: var(--success); }
+.bs-notice--error { color: var(--danger); }
+
+.settings-view button:disabled {
+  opacity: 0.55;
+  cursor: default;
+}
+
+/* ── Course colors ──────────────────────────────────────────────── */
+.course-color-select {
+  width: auto;
+  min-width: 180px;
+}
+
+.course-color-picker {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 6px;
+  padding: 4px 0 12px;
+}
+
+.course-color-option {
+  width: 20px;
+  height: 20px;
+  border-radius: 50%;
+  background: var(--swatch);
+  border: 2px solid var(--card);
+  box-shadow: 0 0 0 1px var(--border);
+  cursor: pointer;
+  transition: box-shadow 0.12s ease, transform 0.12s ease;
+}
+
+.course-color-option:hover {
+  transform: scale(1.1);
+}
+
+.course-color-option.is-selected {
+  box-shadow: 0 0 0 2px var(--text);
+}
+
+.course-color-option:focus-visible {
+  outline: 2px solid var(--accent-bright);
+  outline-offset: 2px;
+}
+
+.course-colors-empty {
+  padding-top: 12px;
+}

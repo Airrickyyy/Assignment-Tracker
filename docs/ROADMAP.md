@@ -246,8 +246,14 @@ User wants both:
 - **Calendar:** research APIs/auth; show deadlines alongside events; optional sync; handle time zones, recurrence, duplicates, conflicts.
 - **Other productivity services:** officially supported ones only, when they add real value.
 
-- **Status:** Not started
-- **Next step:** Feasibility research (access, permissions, maintenance) before committing.
+- **Status:** In progress — Brightspace calendar-feed import built (2026-10-14), awaiting deploy + user test
+- **Brightspace via calendar feed (built 2026-10-14):** Carleton gives students no API access, so JARVIS reads the user's private Brightspace calendar feed (Calendar → Subscribe → All Courses). The feed is live: every fetch reflects current Brightspace data.
+  - **Feed contents (user's real feed, 2026-10-14):** 1,062 events since 2021. Only plain `<item> - Due` events are real deadlines; `- Available`, `- Availability Ends`, plain events and `… Special Access: … - Due` (other lab sections' dates — ~245 this term) are skipped. SYSC 2310 posts each assignment twice (assignment + "Place to upload…" dropbox, seconds apart) — merged by course + due day. Current term → 37 assignments (15 past, 22 upcoming).
+  - **User decisions (2026-10-14):** skip CHEM 1101 lab for now (its real dates exist only as per-section Special Access entries; the feed doesn't say which section is the user's); import past items of the current term as completed; automatic sync + "Sync now".
+  - **How:** migration `006_brightspace_feed.sql` — `brightspace_feeds` (one per user; feed URL is write-only from the browser via `set_brightspace_feed()` RPC + column-level grants; status readable), `brightspace_items` (feed uid → assignment; service role only; `assignment_id` goes NULL on delete so deleted items stay deleted), completed_at trigger accepts a supplied value on INSERT (past imports count on their due day, not today), pg_cron `jarvis-sync-brightspace` every 3 h. Edge Function `sync-brightspace` (cron secret → all feeds; user JWT → own feed, 15 s cooldown). Parsing/selection/sync planning in `supabase/functions/_shared/brightspaceFeed.js` (shared with Vitest). Settings → **Brightspace**: paste link (webcal:// accepted), Connect (saves + syncs), Sync now, Change link, Disconnect (keeps imported assignments). Re-sync only changes title/due date where Brightspace changed them, so the user's edits (priority, completed) are kept. Imported assignments store the due date (Ottawa time) plus "due 11:59 PM" and the Brightspace link in the description.
+  - **Fixed 2026-10-16 — missing deadlines:** all Special Access entries were skipped, which dropped every ELEC 2501 lab report (its only due dates are Special Access) and the EHS Laboratory Safety Quiz. Now a Special Access due date is kept when it's the only one for that quiz/folder (matched by the `qi`/`db` id in the event link) and the item has no plain due date; quizzes/folders with several (CHEM per-section dates) are still skipped. Items outside a course keep their org unit name as the course. On the 2026-10-14 feed copy: 37 → 40 items. Needs `sync-brightspace` redeployed.
+  - **Known limits:** time of day isn't a first-class field yet (JARVIS stores dates); items removed from Brightspace are left in JARVIS; course name is the code only (e.g. "SYSC 2310").
+- **Next step:** Run migration 006, deploy `sync-brightspace`, user connects the feed and checks the imported list; then decide CHEM lab handling. Calendar sync (Google/Outlook) and other services remain not started.
 
 ## Phase 7 — Deployment, Reliability & Polish
 
@@ -256,6 +262,15 @@ User wants both:
 - **Status:** Not started (ongoing as features mature)
 - **Next step:** Check what's already configured before adding infrastructure.
 
+### Course color coding (requested 2026-10-14)
+
+Each course gets its own color, shown as a small swatch next to the course name everywhere a course appears (Assignments, Calendar detail, Dashboard priority + upcoming, notification bell, Quick Panel in both web and desktop window) and as the bar color in Progress → time per course.
+
+- **Status:** Built 2026-10-14 — awaiting migration 007 + user check
+- **How:** `src/lib/courseColors.js` — fixed 8-color categorical palette (dataviz reference palette; validated against the card surface `#faf5ee`: CVD + normal-vision separation pass, 4 slots under 3:1 contrast so the color is never shown without the course name). New courses get the next free slot automatically; saved in `user_preferences.course_colors` (migration `007_course_colors.sql`) so a course keeps its color and web + desktop match. Course names are matched ignoring case/spaces ("SYSC2310" = "SYSC 2310"). Settings → **Courses** lets the user pick a different color. More than 8 courses: extras get no color rather than a repeat. "Reset Settings" keeps course colors.
+- **Changed 2026-10-17 (user request):** Settings → Courses is now one compact "Change course color" row (course dropdown → palette for the chosen course) instead of a palette row per course. The Calendar detail panel's left bar uses the course color (priority color only for courses without one).
+- **Next step:** User runs migration 007, checks colors; desktop app needs a rebuild to show them.
+
 ---
 
 ## Immediate priority
@@ -263,7 +278,7 @@ User wants both:
 1. Phase 5A Quick Panel — user walkthrough.
 2. Phase 5B step 2 — user test (tray, global Ctrl+Space, close-to-tray).
 3. Then 5C focus timer + 5D study tracking; then real editable schedule (unblocks "Today's schedule"); then 5D app usage + "app times" widget; 5B step 3 (native notifications) fits in between as needed.
-4. Later: Phase 6 Brightspace via calendar feed (Carleton has no student API access; calendar feed route confirmed on Carleton's student guide).
+4. Phase 6 Brightspace via calendar feed — built 2026-10-14; deploy + user test next (Carleton has no student API access; calendar feed route confirmed on Carleton's student guide).
 5. Remaining 3C spot-checks (see 3C Outstanding).
 - Phase 4 (AI) is **deferred** by user decision — don't start it unless asked.
 
@@ -271,6 +286,11 @@ User wants both:
 
 | Date | What was done | Verified? | Next |
 |------|---------------|-----------|------|
+| 2026-10-17 | Desktop app is single-instance (`tauri-plugin-single-instance`; a second launch focuses the running app instead of adding a second tray icon). Compact course-color picker in Settings; Calendar detail bar uses course color. Brightspace "missing courses": on the Oct 14 feed copy every real due date is imported (CHEM per-section dates skipped by decision, MATH 1005 has no due dates, CTTC only workshops); Brightspace shows events on Oct 15/16/27/29 not in that copy. | Automated (119/119, lint, build, cargo check) | Rebuild desktop app and check one tray icon; user checks Settings → Courses; get a fresh feed copy to diagnose the new Brightspace events |
+| 2026-10-16 | Fixed "Could not save preferences" (updateSettings read `next` from a deferred setSettings updater). Brightspace import now keeps single Special Access due dates (ELEC 2501 labs, EHS safety quiz). | Automated (feed tests 18/18, lint) + parser on the real feed | Redeploy `sync-brightspace`, user checks ELEC items |
+| 2026-10-14 | Course color coding (migration 007, Settings → Courses, swatches across views). Migration 006 run + `sync-brightspace` deployed by user. | Automated (115/115, lint, build) | User runs migration 007, checks colors |
+| 2026-10-14 | Phase 6 Brightspace calendar-feed import built (migration 006, `sync-brightspace` Edge Function, shared parser, Settings section). Analysed the user's real feed. | Automated (108/108, lint, build) + parser run on the real feed | Run migration 006, deploy function, user connects feed |
+| 2026-10-13 | First release build of the 5B desktop app: `npm run desktop:build` → `%LOCALAPPDATA%\jarvis-build\cargo-target\release\bundle\nsis\JARVIS_0.1.0_x64-setup.exe` (2 MB; first build ~5 min, NSIS auto-downloaded). Release build bundles `dist/`, so the installed app needs no dev server. | Build succeeded; install not yet confirmed | User installs, pins to taskbar, tests step 2 |
 | 2026-10-12 | 3B marked verified (user-confirmed). Built and deployed Phase 3C Web Push (incl. migration 003 grants fix): migration 002, `send-reminders` Edge Function, shared selection logic, service worker, subscription hook, Settings status row, key setup script, setup doc. VAPID keys generated locally. | Automated (37/37, lint, build) + manual: background push delivered with tab closed | RLS audit, then Phase 4 |
 | 2026-10-12 | Built Phase 5A Quick Panel (overlay; Ctrl+Space). Found pre-existing Dashboard overdue bug (stored status never ages). | Automated (61/61) + visual in Chrome | User walkthrough |
 | 2026-10-12 | 5C focus timer + 5D study tracking (focus_sessions, completed_at trigger, Progress view). Migration 005 run by user. | Automated (94/94) | User tests Focus tab + Progress |

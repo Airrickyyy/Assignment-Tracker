@@ -10,6 +10,7 @@ export const DEFAULT_SETTINGS = {
   showCompletedOnDashboard: true,
   overdueReminder: 'banner',
   desktopNotificationsEnabled: false,
+  courseColors: {},
 }
 
 function tryParse(raw) {

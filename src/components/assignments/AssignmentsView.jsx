@@ -1,6 +1,7 @@
 import { useState } from 'react'
 import AssignmentModal from './AssignmentModal'
 import './AssignmentsView.css'
+import { CourseSwatch } from '../../lib/courseColors'
 
 const FILTERS = ['all', 'pending', 'overdue', 'completed']
 
@@ -112,6 +113,7 @@ function AssignmentsView({ assignments, assignmentsLoading = false, toggleAssign
               <div className="assignment-info">
                 <span className="assignment-title">{a.title}</span>
                 <span className="assignment-course">
+                  <CourseSwatch course={a.course} />
                   {a.course}
                   {a.points != null ? ` · ${a.points} pts` : ''}
                   {a.estimatedHours != null ? ` · ${a.estimatedHours}h est.` : ''}

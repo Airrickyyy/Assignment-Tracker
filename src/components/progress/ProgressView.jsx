@@ -5,6 +5,7 @@ import {
 } from '../../lib/progressStats'
 import { localDateStr } from '../../lib/quickPanel'
 import './ProgressView.css'
+import { colorForCourse, useCourseColors } from '../../lib/courseColors'
 
 const DAYS = 7
 const MAX_COURSES = 6
@@ -108,6 +109,7 @@ function FocusByDayChart({ rows, today }) {
 }
 
 function CourseBars({ rows }) {
+  const courseColors = useCourseColors()
   const shown = rows.slice(0, MAX_COURSES)
   const rest = rows.slice(MAX_COURSES)
   if (rest.length) shown.push({ course: `Other (${rest.length})`, minutes: rest.reduce((n, r) => n + r.minutes, 0) })
@@ -118,7 +120,14 @@ function CourseBars({ rows }) {
         <li key={r.course} className="pg-course">
           <span className={`pg-course-name${r.course === NO_COURSE ? ' is-muted' : ''}`}>{r.course}</span>
           <span className="pg-course-track" aria-hidden="true">
-            <span className="pg-course-bar" style={{ width: `${(r.minutes / max) * 100}%` }} />
+            <span
+              className="pg-course-bar"
+              style={{
+                width: `${(r.minutes / max) * 100}%`,
+                // Course color when it has one; otherwise the default --chart-1.
+                background: colorForCourse(courseColors, r.course) ?? undefined,
+              }}
+            />
           </span>
           <span className="pg-course-value">{formatMinutes(r.minutes)}</span>
         </li>

@@ -1,5 +1,6 @@
 import { scoreAssignments } from '../../lib/priorityEngine'
 import './PrioritySection.css'
+import { CourseSwatch } from '../../lib/courseColors'
 
 function PrioritySection({ assignments, onToggle }) {
   const scored = scoreAssignments(assignments).slice(0, 4)
@@ -41,7 +42,7 @@ function PrioritySection({ assignments, onToggle }) {
           />
           <div className="priority-info">
             <span className="priority-title">{top.title}</span>
-            <span className="priority-course">{top.course}</span>
+            <span className="priority-course"><CourseSwatch course={top.course} />{top.course}</span>
             <span className="focus-reason">{top.reason}</span>
           </div>
         </div>
@@ -64,7 +65,7 @@ function PrioritySection({ assignments, onToggle }) {
               />
               <div className="priority-info">
                 <span className="priority-title">{a.title}</span>
-                <span className="priority-course">{a.course}</span>
+                <span className="priority-course"><CourseSwatch course={a.course} />{a.course}</span>
               </div>
               <span className={`priority-due ${a.daysUntilDue < 0 ? 'is-overdue' : ''}`}>
                 {a.urgencyLabel}

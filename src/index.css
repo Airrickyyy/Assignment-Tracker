@@ -100,3 +100,14 @@ input[type="checkbox"] {
 .priority--high { background: var(--priority-high); }
 .priority--medium { background: var(--priority-medium); }
 .priority--low { background: var(--priority-low); }
+
+/* Course color swatch (src/lib/courseColors.js) — always next to the course name. */
+.course-swatch {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+  margin-right: 6px;
+  vertical-align: 0;
+  flex-shrink: 0;
+}

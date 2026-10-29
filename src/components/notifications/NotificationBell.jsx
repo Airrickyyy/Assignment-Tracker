@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef } from 'react'
 import './NotificationBell.css'
+import { CourseSwatch } from '../../lib/courseColors'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -38,7 +39,7 @@ function NotifItem({ assignment, type, onClick }) {
       <span className="notif-item-body">
         <span className="notif-item-title">{assignment.title}</span>
         {assignment.course && (
-          <span className="notif-item-course">{assignment.course}</span>
+          <span className="notif-item-course"><CourseSwatch course={assignment.course} />{assignment.course}</span>
         )}
       </span>
       <span className="notif-item-when">
