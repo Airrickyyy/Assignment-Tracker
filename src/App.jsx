@@ -30,6 +30,7 @@ import { isDesktopApp } from './lib/platform'
 import { onDesktopEvent, toggleQuickPanelWindow } from './lib/desktop'
 import { CourseColorsProvider, ensureCourseColors, listCourses } from './lib/courseColors'
 import { fetchPreferences, upsertPreferences } from './lib/preferencesRepo'
+import { requestGoogleCalendarSync } from './lib/googleCalendarRepo'
 import { loadAssignments, loadSettings, saveSettings, DEFAULT_SETTINGS } from './lib/storage'
 import { sampleSchedule } from './data/sampleData'
 
@@ -518,7 +519,10 @@ function App() {
         updateSettings={updateSettings}
         pushStatus={pushStatus}
         courses={listCourses(assignments)}
-        onBrightspaceSynced={() => fetchAssignments().then(setAssignments).catch(() => {})}
+        onBrightspaceSynced={() => {
+          fetchAssignments().then(setAssignments).catch(() => {})
+          requestGoogleCalendarSync()
+        }}
       />
     ),
   }

@@ -138,6 +138,8 @@ pub fn run() {
         show_main_window(app, None);
     }));
     builder
+        // Opens Google sign-in (Settings → Google Calendar) in the system browser.
+        .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             if cfg!(debug_assertions) {
                 app.handle().plugin(

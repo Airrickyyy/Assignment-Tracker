@@ -1,4 +1,5 @@
 import { supabase } from './supabaseClient'
+import { requestGoogleCalendarSync } from './googleCalendarRepo'
 
 // ── Shape mappers ────────────────────────────────────────────────────────────
 
@@ -75,6 +76,7 @@ export async function insertAssignment(userId, frontendData) {
     .select()
     .single()
   if (error) throw error
+  requestGoogleCalendarSync()
   return toFrontend(data)
 }
 
@@ -90,6 +92,7 @@ export async function updateAssignment(id, frontendData) {
     .select()
     .single()
   if (error) throw error
+  requestGoogleCalendarSync()
   return toFrontend(data)
 }
 
@@ -100,6 +103,7 @@ export async function deleteAssignment(id) {
     .delete()
     .eq('id', id)
   if (error) throw error
+  requestGoogleCalendarSync()
 }
 
 /**
@@ -113,5 +117,6 @@ export async function bulkInsertAssignments(userId, assignments) {
     .insert(rows)
     .select()
   if (error) throw error
+  requestGoogleCalendarSync()
   return data.map(toFrontend)
 }

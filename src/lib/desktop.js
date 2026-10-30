@@ -4,6 +4,7 @@
 import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
+import { openUrl } from '@tauri-apps/plugin-opener'
 import { isDesktopApp } from './platform'
 
 /** 'main', 'quickpanel', or null in a browser. */
@@ -21,6 +22,15 @@ export function toggleQuickPanelWindow() {
 export function showMainWindow(view) {
   if (!isDesktopApp) return Promise.resolve()
   return invoke('show_main', { view: view ?? null })
+}
+
+/** Open a link in the system browser (desktop) or a new tab (browser). */
+export function openExternal(url) {
+  if (!isDesktopApp) {
+    window.open(url, '_blank', 'noopener')
+    return Promise.resolve()
+  }
+  return openUrl(url)
 }
 
 export function hideCurrentWindow() {

@@ -246,14 +246,18 @@ User wants both:
 - **Calendar:** research APIs/auth; show deadlines alongside events; optional sync; handle time zones, recurrence, duplicates, conflicts.
 - **Other productivity services:** officially supported ones only, when they add real value.
 
-- **Status:** In progress — Brightspace calendar-feed import built (2026-10-14), awaiting deploy + user test
+- **Status:** In progress — Brightspace calendar-feed import built (2026-10-14), awaiting deploy + user test; Google Calendar export built (2026-10-29), awaiting setup + user test
 - **Brightspace via calendar feed (built 2026-10-14):** Carleton gives students no API access, so JARVIS reads the user's private Brightspace calendar feed (Calendar → Subscribe → All Courses). The feed is live: every fetch reflects current Brightspace data.
   - **Feed contents (user's real feed, 2026-10-14):** 1,062 events since 2021. Only plain `<item> - Due` events are real deadlines; `- Available`, `- Availability Ends`, plain events and `… Special Access: … - Due` (other lab sections' dates — ~245 this term) are skipped. SYSC 2310 posts each assignment twice (assignment + "Place to upload…" dropbox, seconds apart) — merged by course + due day. Current term → 37 assignments (15 past, 22 upcoming).
   - **User decisions (2026-10-14):** skip CHEM 1101 lab for now (its real dates exist only as per-section Special Access entries; the feed doesn't say which section is the user's); import past items of the current term as completed; automatic sync + "Sync now".
   - **How:** migration `006_brightspace_feed.sql` — `brightspace_feeds` (one per user; feed URL is write-only from the browser via `set_brightspace_feed()` RPC + column-level grants; status readable), `brightspace_items` (feed uid → assignment; service role only; `assignment_id` goes NULL on delete so deleted items stay deleted), completed_at trigger accepts a supplied value on INSERT (past imports count on their due day, not today), pg_cron `jarvis-sync-brightspace` every 3 h. Edge Function `sync-brightspace` (cron secret → all feeds; user JWT → own feed, 15 s cooldown). Parsing/selection/sync planning in `supabase/functions/_shared/brightspaceFeed.js` (shared with Vitest). Settings → **Brightspace**: paste link (webcal:// accepted), Connect (saves + syncs), Sync now, Change link, Disconnect (keeps imported assignments). Re-sync only changes title/due date where Brightspace changed them, so the user's edits (priority, completed) are kept. Imported assignments store the due date (Ottawa time) plus "due 11:59 PM" and the Brightspace link in the description.
   - **Fixed 2026-10-16 — missing deadlines:** all Special Access entries were skipped, which dropped every ELEC 2501 lab report (its only due dates are Special Access) and the EHS Laboratory Safety Quiz. Now a Special Access due date is kept when it's the only one for that quiz/folder (matched by the `qi`/`db` id in the event link) and the item has no plain due date; quizzes/folders with several (CHEM per-section dates) are still skipped. Items outside a course keep their org unit name as the course. On the 2026-10-14 feed copy: 37 → 40 items. Needs `sync-brightspace` redeployed.
   - **Known limits:** time of day isn't a first-class field yet (JARVIS stores dates); items removed from Brightspace are left in JARVIS; course name is the code only (e.g. "SYSC 2310").
-- **Next step:** Run migration 006, deploy `sync-brightspace`, user connects the feed and checks the imported list; then decide CHEM lab handling. Calendar sync (Google/Outlook) and other services remain not started.
+- **Google Calendar export (built 2026-10-29):** JARVIS → Google, one way.
+  - **User decisions (2026-10-29):** one-way JARVIS → Google first; events go in a separate "JARVIS" calendar, not the primary one. Reading busy times from Google (the other half of two-way sync) comes later with the auto-scheduler.
+  - **How:** OAuth scope `calendar.app.created` only (JARVIS can manage calendars it created, never the user's own events). Migration `008_google_calendar.sql`: `google_calendar_links` (one per user; refresh token + OAuth state server-only, browser reads status columns), pg_cron `jarvis-sync-google-calendar` hourly at :41. Edge Function `google-calendar`: `connect` (returns consent URL, one-use 10-min state), GET callback (code exchange, checks the scope was granted, creates the calendar, first sync, plain-text reply since Edge Functions can't serve HTML), `sync` (JWT or cron secret), `disconnect` (deletes the JARVIS calendar, revokes the token). Planning in `supabase/functions/_shared/googleCalendarSync.js` (shared with Vitest): all-day event per assignment on its due date, id derived from the assignment id (no mapping table), "COURSE · Title", ✓ when completed, course color mapped to Google's event colors, shown as free, no Google reminders; insert/update/delete by diffing the calendar; assignments due >120 days ago skipped; events JARVIS didn't create are never touched; deleted JARVIS calendar is recreated. The app requests a sync 4 s after any assignment write (`assignmentsRepo` → `requestGoogleCalendarSync`) and after a Brightspace sync. Settings → **Google Calendar**: Connect / Sync now / Disconnect. Desktop app opens Google sign-in in the system browser (`tauri-plugin-opener`). Setup: `docs/GOOGLE-CALENDAR-SETUP.md`.
+  - **Known limits:** course color changes reach Google on the next hourly run or edit; times of day aren't exported (JARVIS stores dates); Outlook not started.
+- **Next step:** Run migration 006, deploy `sync-brightspace`, user connects the feed and checks the imported list; then decide CHEM lab handling. Google Calendar: user does `docs/GOOGLE-CALENDAR-SETUP.md` (Google Cloud project, secrets, migration 008, deploy, rebuild desktop app) and runs its manual checklist. Outlook and other services remain not started.
 
 ## Phase 7 — Deployment, Reliability & Polish
 
@@ -271,6 +275,32 @@ Each course gets its own color, shown as a small swatch next to the course name 
 - **Changed 2026-10-17 (user request):** Settings → Courses is now one compact "Change course color" row (course dropdown → palette for the chosen course) instead of a palette row per course. The Calendar detail panel's left bar uses the course color (priority color only for courses without one).
 - **Next step:** User runs migration 007, checks colors; desktop app needs a rebuild to show them.
 
+### Learned time estimates (requested 2026-10-29)
+
+JARVIS learns how long the user's tasks actually take and suggests a time estimate for new ones, e.g. "ELEC 2501 labs take you about 3 h".
+
+- **Status:** Not started
+- **Idea:** `focus_sessions` already records focus time per assignment (`assignment_id`), and assignments have an `estimated_hours` field. Compare logged time with estimates per course / assignment type, then pre-fill or suggest the estimate when an assignment is added. Rule-based (averages/medians), no AI API.
+- **Open decisions:** how to group similar tasks (course, title keywords like "Lab"/"Quiz", Brightspace type); minimum history before suggesting; show as suggestion vs auto-fill.
+- **Unlocks:** the "ahead or behind" workload meter and the auto-scheduler from the feature research below.
+
+### Feature ideas from research (2026-10-29)
+
+Five research agents compared student planners (My Study Life, Power Planner, Shovel, iStudiez…), productivity/focus apps (Todoist, TickTick, Forest, Structured…) and student discussions. Ranked candidates, none agreed yet except where noted:
+
+1. Grade tracking + "what do I need on the final" calculator (weighted categories, GPA, what-if)
+2. Natural-language quick add in the Quick Panel ("essay due fri ELEC")
+3. Exams as their own type, with countdown + backward study plan
+4. Overdue triage ("reschedule these") instead of a growing overdue pile
+5. Daily "due tomorrow" summary + reminders that repeat until done
+6. Subtasks + time estimates per assignment (see Learned time estimates)
+7. "Ahead or behind" workload meter / busy-week warnings
+8. Rule-based auto-scheduler that places work blocks in free time (needs the class schedule + Google busy times)
+9. Google Calendar export — **agreed and built 2026-10-29** (Phase 6)
+10. Recurring tasks ("every Monday")
+
+Later/polish: class schedule fields (room, office hours, A/B weeks, terms), focus timer per-course tags + blocking, gentle streaks, daily plan/review ritual, data export, attachments. Hard for now: two-way calendar sync, sharing with classmates, AI syllabus import.
+
 ---
 
 ## Immediate priority
@@ -280,12 +310,14 @@ Each course gets its own color, shown as a small swatch next to the course name 
 3. Then 5C focus timer + 5D study tracking; then real editable schedule (unblocks "Today's schedule"); then 5D app usage + "app times" widget; 5B step 3 (native notifications) fits in between as needed.
 4. Phase 6 Brightspace via calendar feed — built 2026-10-14; deploy + user test next (Carleton has no student API access; calendar feed route confirmed on Carleton's student guide).
 5. Remaining 3C spot-checks (see 3C Outstanding).
+6. Google Calendar export — built 2026-10-29; user setup + manual checklist next (`docs/GOOGLE-CALENDAR-SETUP.md`).
 - Phase 4 (AI) is **deferred** by user decision — don't start it unless asked.
 
 ## Session log
 
 | Date | What was done | Verified? | Next |
 |------|---------------|-----------|------|
+| 2026-10-29 | Committed Oct 14–17 work (`e9f7666`, branch `feat/brightspace-course-colors`) and rebuilt the desktop installer. Feature research (5 agents) recorded under "Feature ideas from research"; user picked Google Calendar export (one-way, separate JARVIS calendar) and asked for learned time estimates (recorded). Built Google Calendar export on branch `feat/google-calendar`: migration 008, `google-calendar` Edge Function, shared planner, Settings section, auto-sync after edits, `tauri-plugin-opener`, setup doc. | Automated (135/135, lint, build, cargo check, deno check) | User does Google Cloud setup + migration 008 + deploy, runs checklist |
 | 2026-10-17 | Desktop app is single-instance (`tauri-plugin-single-instance`; a second launch focuses the running app instead of adding a second tray icon). Compact course-color picker in Settings; Calendar detail bar uses course color. Brightspace "missing courses": on the Oct 14 feed copy every real due date is imported (CHEM per-section dates skipped by decision, MATH 1005 has no due dates, CTTC only workshops); Brightspace shows events on Oct 15/16/27/29 not in that copy. | Automated (119/119, lint, build, cargo check) | Rebuild desktop app and check one tray icon; user checks Settings → Courses; get a fresh feed copy to diagnose the new Brightspace events |
 | 2026-10-16 | Fixed "Could not save preferences" (updateSettings read `next` from a deferred setSettings updater). Brightspace import now keeps single Special Access due dates (ELEC 2501 labs, EHS safety quiz). | Automated (feed tests 18/18, lint) + parser on the real feed | Redeploy `sync-brightspace`, user checks ELEC items |
 | 2026-10-14 | Course color coding (migration 007, Settings → Courses, swatches across views). Migration 006 run + `sync-brightspace` deployed by user. | Automated (115/115, lint, build) | User runs migration 007, checks colors |

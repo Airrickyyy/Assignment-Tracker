@@ -7,6 +7,12 @@ import {
   saveBrightspaceFeed,
   syncBrightspaceNow,
 } from '../../lib/brightspaceRepo'
+import {
+  disconnectGoogleCalendar,
+  fetchGoogleCalendarStatus,
+  startGoogleConnect,
+  syncGoogleCalendarNow,
+} from '../../lib/googleCalendarRepo'
 import { COURSE_PALETTE, courseKey } from '../../lib/courseColors'
 import { isDesktopApp } from '../../lib/platform'
 import './SettingsView.css'
@@ -399,6 +405,130 @@ function BrightspaceSection({ onSynced }) {
   )
 }
 
+// After "Connect", Google's consent page opens elsewhere; check back this
+// often (and when the window regains focus) until the link shows connected.
+const GOOGLE_POLL_MS    = 3000
+const GOOGLE_POLL_LIMIT = 100 // ~5 minutes
+
+function GoogleCalendarSection() {
+  // undefined = loading, null = never connected, object = status row
+  const [status,  setStatus]  = useState(undefined)
+  const [waiting, setWaiting] = useState(false)
+  const [busy,    setBusy]    = useState(false)
+  const [notice,  setNotice]  = useState(null) // { tone: 'ok' | 'error', text }
+
+  const refresh = useCallback(() => (
+    fetchGoogleCalendarStatus()
+      .then(next => { setStatus(next); return next })
+      .catch(() => {
+        setStatus(null)
+        setNotice({ tone: 'error', text: 'Could not load Google Calendar status. Has migration 008 been run?' })
+        return null
+      })
+  ), [])
+
+  useEffect(() => { refresh() }, [refresh])
+
+  useEffect(() => {
+    if (!waiting) return undefined
+    let polls = 0
+    async function check() {
+      const next = await refresh()
+      if (next?.connected) {
+        setWaiting(false)
+        setNotice({ tone: 'ok', text: next.lastMessage ?? 'Connected to Google Calendar.' })
+      } else if (++polls >= GOOGLE_POLL_LIMIT) {
+        setWaiting(false)
+      }
+    }
+    const id = setInterval(check, GOOGLE_POLL_MS)
+    window.addEventListener('focus', check)
+    return () => {
+      clearInterval(id)
+      window.removeEventListener('focus', check)
+    }
+  }, [waiting, refresh])
+
+  async function connect() {
+    setBusy(true)
+    setNotice(null)
+    const result = await startGoogleConnect()
+    setBusy(false)
+    if (!result.ok) {
+      setNotice({ tone: 'error', text: result.message })
+      return
+    }
+    setWaiting(true)
+  }
+
+  async function runSync() {
+    setBusy(true)
+    setNotice(null)
+    const result = await syncGoogleCalendarNow()
+    setNotice({ tone: result?.ok ? 'ok' : 'error', text: result?.message ?? 'Sync finished.' })
+    await refresh()
+    setBusy(false)
+  }
+
+  async function disconnect() {
+    setBusy(true)
+    setNotice(null)
+    const result = await disconnectGoogleCalendar()
+    setNotice({ tone: result?.ok ? 'ok' : 'error', text: result?.message ?? 'Disconnected.' })
+    await refresh()
+    setBusy(false)
+  }
+
+  const connected = !!status?.connected
+
+  return (
+    <SettingsSection
+      title="Google Calendar"
+      description="Show your assignments in a separate JARVIS calendar in Google. JARVIS can only manage that calendar, never your other events."
+    >
+      {connected ? (
+        <SettingsRow
+          label="JARVIS calendar"
+          description={`${formatSyncedAt(status.lastSyncedAt)}${status.lastMessage ? ` · ${status.lastMessage}` : ''}`}
+        >
+          <div className="notif-granted-controls">
+            {status.lastStatus === 'error'
+              ? <span className="notif-status-tag notif-status-tag--error">Error</span>
+              : <span className="notif-status-tag notif-status-tag--ok">Connected</span>}
+            <button className="btn-notif-test" onClick={runSync} disabled={busy}>
+              {busy ? 'Working…' : 'Sync now'}
+            </button>
+            <button
+              className="btn-notif-test"
+              onClick={disconnect}
+              disabled={busy}
+              title="Removes the JARVIS calendar from Google. Your assignments stay in JARVIS."
+            >
+              Disconnect
+            </button>
+          </div>
+        </SettingsRow>
+      ) : status !== undefined && (
+        <SettingsRow
+          label="Not connected"
+          description={waiting
+            ? 'Finish signing in on the Google page that opened, then come back here.'
+            : (status?.lastStatus === 'error' && status.lastMessage) || 'Each assignment appears as an all-day event on its due date.'}
+        >
+          {/* Stays clickable while waiting: closing Google's page doesn't lock it. */}
+          <button className="btn-notif-request" onClick={connect} disabled={busy}>
+            {busy ? 'Opening…' : waiting ? 'Open Google again' : 'Connect'}
+          </button>
+        </SettingsRow>
+      )}
+
+      {notice && (
+        <p className={`notif-hint bs-notice bs-notice--${notice.tone}`} role="status">{notice.text}</p>
+      )}
+    </SettingsSection>
+  )
+}
+
 function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBrightspaceSynced }) {
   function reset() {
     // Course colors are kept: they're tied to courses, not a preference.
@@ -464,6 +594,8 @@ function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBr
       />
 
       <BrightspaceSection onSynced={onBrightspaceSynced} />
+
+      <GoogleCalendarSection />
 
       <SettingsSection
         title="Data"
