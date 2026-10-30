@@ -107,6 +107,59 @@ describe('QuickPanel', () => {
     expect(await screen.findByText(/Could not add/)).toBeTruthy()
   })
 
+  describe('one-line quick add', () => {
+    const WITH_COURSE = [
+      ...ASSIGNMENTS,
+      { id: 'e', title: 'Lab 3', course: 'ELEC 2501', dueDate: '2026-10-20', priority: 'medium', status: 'pending' },
+    ]
+
+    function openAdd(props) {
+      const handlers = renderPanel({ assignments: WITH_COURSE, ...props })
+      fireEvent.click(screen.getByRole('tab', { name: 'Quick add' }))
+      return handlers
+    }
+
+    it('fills the fields as you type and adds on Enter', async () => {
+      const { onAdd } = openAdd()
+      const line = screen.getByLabelText('Type it')
+      fireEvent.change(line, { target: { value: 'lab report due fri elec 2h !high' } })
+
+      expect(screen.getByLabelText('Title').value).toBe('Lab report')
+      expect(screen.getByLabelText('Course').value).toBe('ELEC 2501')
+      expect(screen.getByLabelText('Due').value).toBe('2026-10-16')
+      expect(screen.getByLabelText('Priority').value).toBe('high')
+      expect(screen.getByLabelText('Estimate (h)').value).toBe('2')
+      expect(screen.getByText(/Understood:/)).toBeTruthy()
+
+      fireEvent.submit(line.closest('form'))
+      await waitFor(() => expect(onAdd).toHaveBeenCalledWith({
+        title: 'Lab report', course: 'ELEC 2501', dueDate: '2026-10-16', priority: 'high', estimatedHours: 2,
+      }))
+      await waitFor(() => expect(line.value).toBe(''))
+      expect(screen.getByLabelText('Course').value).toBe('')
+      expect(screen.getByLabelText('Priority').value).toBe('medium')
+    })
+
+    it('keeps a field the user corrected by hand', () => {
+      openAdd()
+      const line = screen.getByLabelText('Type it')
+      fireEvent.change(line, { target: { value: 'essay fri' } })
+      fireEvent.change(screen.getByLabelText('Due'), { target: { value: '2026-10-23' } })
+      fireEvent.change(line, { target: { value: 'essay fri !low' } })
+      expect(screen.getByLabelText('Due').value).toBe('2026-10-23')
+      expect(screen.getByLabelText('Priority').value).toBe('low')
+    })
+
+    it('asks for a title when only details were typed', async () => {
+      const { onAdd } = openAdd()
+      const line = screen.getByLabelText('Type it')
+      fireEvent.change(line, { target: { value: 'fri elec' } })
+      fireEvent.submit(line.closest('form'))
+      expect(await screen.findByText(/Add a title/)).toBeTruthy()
+      expect(onAdd).not.toHaveBeenCalled()
+    })
+  })
+
   it('shows a loading state', () => {
     renderPanel({ loading: true })
     expect(screen.getByText('Loading assignments…')).toBeTruthy()

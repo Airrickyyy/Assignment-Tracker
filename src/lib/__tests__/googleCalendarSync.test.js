@@ -35,6 +35,7 @@ function assignment(overrides = {}) {
     course: 'ELEC 2501',
     due_date: '2026-10-31',
     status: 'pending',
+    priority: 'low',
     description: null,
     ...overrides,
   }
@@ -70,6 +71,19 @@ describe('buildEvent', () => {
     const e = buildEvent(assignment({ status: 'completed', description: 'Upload to Brightspace' }), {})
     expect(e.summary).toBe('✓ ELEC 2501 · Lab 4')
     expect(e.description.startsWith('Upload to Brightspace\n\n')).toBe(true)
+  })
+
+  it('marks high and medium priority, but not low or completed', () => {
+    expect(buildEvent(assignment({ priority: 'high' }), {}).summary).toBe('🔴 ELEC 2501 · Lab 4')
+    expect(buildEvent(assignment({ priority: 'medium' }), {}).summary).toBe('🟡 ELEC 2501 · Lab 4')
+    expect(buildEvent(assignment({ priority: 'low' }), {}).summary).toBe('ELEC 2501 · Lab 4')
+    expect(buildEvent(assignment({ priority: 'high', status: 'completed' }), {}).summary).toBe('✓ ELEC 2501 · Lab 4')
+  })
+
+  it('updates the event when the priority changes', () => {
+    const existing = buildEvent(assignment(), {})
+    const plan = planCalendarSync([assignment({ priority: 'high' })], [existing], { courseColors: {}, today: TODAY })
+    expect(plan.updates[0].summary).toBe('🔴 ELEC 2501 · Lab 4')
   })
 
   it('uses the title alone when there is no course', () => {

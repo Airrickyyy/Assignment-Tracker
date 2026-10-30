@@ -188,7 +188,7 @@ async function syncLink(db: SupabaseClient, link: Link): Promise<SyncResult> {
 
   const [{ data: assignments, error: aErr }, { data: prefs }] = await Promise.all([
     db.from('assignments')
-      .select('id, title, course, due_date, status, description')
+      .select('id, title, course, due_date, status, priority, description')
       .eq('user_id', link.user_id),
     db.from('user_preferences')
       .select('course_colors')

@@ -1,5 +1,6 @@
 import { useState, useEffect, useRef, useCallback } from 'react'
 import './AssignmentModal.css'
+import { extractPriorityFlag } from '../../lib/quickAddParser'
 
 const EMPTY_FORM = {
   title: '',
@@ -78,11 +79,13 @@ function AssignmentModal({ mode, initial, onSave, onClose, defaultPriority = 'me
       setErrors(errs)
       return
     }
+    // "Test 1 !high" in the title sets the priority, like Quick add.
+    const flagged = extractPriorityFlag(form.title.trim())
     onSave({
-      title: form.title.trim(),
+      title: flagged.title || form.title.trim(),
       course: form.course.trim(),
       dueDate: form.dueDate,
-      priority: form.priority,
+      priority: flagged.priority ?? form.priority,
       description: form.description.trim(),
       estimatedHours: form.estimatedHours !== '' ? Number(form.estimatedHours) : null,
       points: form.points !== '' ? Number(form.points) : null,

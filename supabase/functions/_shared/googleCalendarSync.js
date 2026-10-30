@@ -13,6 +13,10 @@ const EVENT_ID_PREFIX = 'jv'
 
 const EVENT_FOOTER = 'Added by JARVIS. Edit it in JARVIS: changes made here are overwritten.'
 
+// Shown at the start of the title of open assignments (course colors stay the
+// event color, so priority needs its own cue). Low priority has no marker.
+export const PRIORITY_MARKERS = { high: '🔴 ', medium: '🟡 ' }
+
 // Google Calendar event color ids for each COURSE_PALETTE slot in
 // src/lib/courseColors.js (same order). Picked by eye from Google's 11 event
 // colors; nearest-RGB would give Orange and Red the same Tangerine.
@@ -61,7 +65,7 @@ export function buildEvent(assignment, courseColors) {
 
   const event = {
     id:           eventIdFor(assignment.id),
-    summary:      done ? `✓ ${name}` : name,
+    summary:      done ? `✓ ${name}` : `${PRIORITY_MARKERS[assignment.priority] ?? ''}${name}`,
     description:  notes ? `${notes}\n\n${EVENT_FOOTER}` : EVENT_FOOTER,
     start:        { date: assignment.due_date },
     end:          { date: addDays(assignment.due_date, 1) },

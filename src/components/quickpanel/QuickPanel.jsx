@@ -1,8 +1,9 @@
 import { useId, useMemo, useRef, useState } from 'react'
 import { buildQuickPanelData, dueLabel, shiftDays } from '../../lib/quickPanel'
+import { extractPriorityFlag, parseQuickAdd } from '../../lib/quickAddParser'
 import { BREAK_MIN, FOCUS_PRESETS_MIN, formatClock } from '../../lib/focusTimer'
 import './QuickPanel.css'
-import { CourseSwatch } from '../../lib/courseColors'
+import { CourseSwatch, listCourses } from '../../lib/courseColors'
 
 // Host-agnostic: no overlay, routing or window assumptions. The web app wraps
 // it in QuickPanelOverlay; the Phase 5B desktop app will host it in its own
@@ -297,37 +298,96 @@ function FocusTab({ focus, focusToday, assignments }) {
   )
 }
 
-function QuickAddTab({ today, defaultPriority, onAdd }) {
+const UNDERSTOOD_LABELS = {
+  date:     v => new Date(v + 'T00:00:00').toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }),
+  course:   v => v,
+  priority: v => `${v} priority`,
+  estimate: v => `${v}h estimate`,
+  time:     v => `${v} (time not saved)`,
+}
+
+const FORM_FIELDS = ['title', 'course', 'dueDate', 'priority', 'estimatedHours']
+
+function QuickAddTab({ today, defaultPriority, courses, onAdd }) {
   const ids = useId()
+  const lineRef = useRef(null)
   const titleRef = useRef(null)
-  const [form, setForm] = useState(() => ({
-    title: '', course: '', dueDate: shiftDays(today, 1), priority: defaultPriority,
-  }))
+  const defaults = () => ({
+    title: '', course: '', dueDate: shiftDays(today, 1), priority: defaultPriority, estimatedHours: '',
+  })
+  const [form, setForm] = useState(defaults)
+  // One-line entry ("lab due fri ELEC 2501 2h") fills the fields below; a
+  // field the user edits by hand is no longer overwritten by the line.
+  const [line, setLine] = useState('')
+  const [matches, setMatches] = useState([])
+  const [touched, setTouched] = useState(() => new Set())
   const [error, setError] = useState(null)
   const [status, setStatus] = useState(null)
   const [saving, setSaving] = useState(false)
 
   function set(field) {
-    return e => setForm(prev => ({ ...prev, [field]: e.target.value }))
+    return e => {
+      const value = e.target.value
+      setForm(prev => ({ ...prev, [field]: value }))
+      if (line) setTouched(prev => new Set(prev).add(field))
+    }
+  }
+
+  function onLineChange(e) {
+    const text = e.target.value
+    setLine(text)
+    setError(null)
+    const parsed = parseQuickAdd(text, { today, courses })
+    const base = defaults()
+    const fromLine = {
+      title:          parsed.title ?? '',
+      course:         parsed.course ?? '',
+      dueDate:        parsed.dueDate ?? base.dueDate,
+      priority:       parsed.priority ?? base.priority,
+      estimatedHours: parsed.estimatedHours ?? '',
+    }
+    setForm(prev => Object.fromEntries(
+      FORM_FIELDS.map(f => [f, touched.has(f) ? prev[f] : fromLine[f]]),
+    ))
+    setMatches(text.trim() ? parsed.matches : [])
   }
 
   async function submit(e) {
     e.preventDefault()
-    if (!form.title.trim()) { setError('Title is required.'); titleRef.current?.focus(); return }
-    if (!form.dueDate)      { setError('Due date is required.'); return }
+    // "Test 1 !high" typed in the Title box: the flag sets the priority.
+    const flagged = extractPriorityFlag(form.title)
+    const title    = flagged.title.trim()
+    const priority = flagged.priority ?? form.priority
+    if (!title) {
+      setError(line ? 'Add a title, e.g. "lab report fri".' : 'Title is required.')
+      ;(line ? lineRef : titleRef).current?.focus()
+      return
+    }
+    if (!form.dueDate) { setError('Due date is required.'); return }
     setError(null)
     setSaving(true)
+    const hours = Number(form.estimatedHours)
     const ok = await onAdd({
-      title: form.title.trim(),
+      title,
       course: form.course.trim(),
       dueDate: form.dueDate,
-      priority: form.priority,
+      priority,
+      ...(form.estimatedHours !== '' && hours > 0 ? { estimatedHours: hours } : {}),
     })
     setSaving(false)
     if (ok) {
-      setStatus(`Added “${form.title.trim()}” — due ${dueLabel(form.dueDate, today).toLowerCase()}.`)
-      setForm(prev => ({ ...prev, title: '' }))
-      titleRef.current?.focus()
+      setStatus(`Added “${title}” — due ${dueLabel(form.dueDate, today).toLowerCase()}.`)
+      if (line) {
+        // Typed as one line: start the next one from a clean slate.
+        setForm(defaults())
+        setLine('')
+        setMatches([])
+        setTouched(new Set())
+        lineRef.current?.focus()
+      } else {
+        setForm(prev => ({ ...prev, title: '' }))
+        titleRef.current?.focus()
+      }
     } else {
       setStatus(null)
       setError('Could not add the assignment. Try again.')
@@ -336,6 +396,23 @@ function QuickAddTab({ today, defaultPriority, onAdd }) {
 
   return (
     <form className="qp-add" onSubmit={submit} noValidate>
+      <div className="qp-field qp-field--wide">
+        <label htmlFor={`${ids}-line`}>Type it</label>
+        <input
+          id={`${ids}-line`} ref={lineRef} value={line} onChange={onLineChange}
+          placeholder="e.g. lab report due fri ELEC 2501 2h !high" autoComplete="off" spellCheck={false}
+          aria-describedby={`${ids}-understood`}
+        />
+        <p id={`${ids}-understood`} className="qp-understood" aria-live="polite">
+          {matches.length
+            ? <>Understood: {matches.map(m => (
+                <span key={m.type} className="qp-understood-chip">{UNDERSTOOD_LABELS[m.type](m.value)}</span>
+              ))}</>
+            : line.trim()
+              ? 'No date, course or priority found yet: due tomorrow by default.'
+              : 'Dates (fri, tomorrow, nov 12), courses, !high / !low, estimates (2h). Enter adds it.'}
+        </p>
+      </div>
       <div className="qp-field qp-field--wide">
         <label htmlFor={`${ids}-title`}>Title</label>
         <input
@@ -359,6 +436,13 @@ function QuickAddTab({ today, defaultPriority, onAdd }) {
           <option value="medium">Medium</option>
           <option value="low">Low</option>
         </select>
+      </div>
+      <div className="qp-field">
+        <label htmlFor={`${ids}-hours`}>Estimate (h)</label>
+        <input
+          id={`${ids}-hours`} type="number" min="0" step="0.5" inputMode="decimal"
+          value={form.estimatedHours} onChange={set('estimatedHours')} placeholder="Optional"
+        />
       </div>
       <button type="submit" className="qp-add-btn" disabled={saving}>
         {saving ? 'Adding…' : 'Add'}
@@ -392,6 +476,7 @@ function QuickPanel({
 
   // `now` is only passed by tests; otherwise recompute with the assignments.
   const data = useMemo(() => buildQuickPanelData(assignments, now ?? new Date()), [assignments, now])
+  const courses = useMemo(() => listCourses(assignments), [assignments])
 
   async function complete(id) {
     setBusyIds(prev => new Set(prev).add(id))
@@ -469,7 +554,7 @@ function QuickPanel({
         ) : tab === 'stats' ? (
           <StatsTab stats={data.stats} />
         ) : (
-          <QuickAddTab today={data.today} defaultPriority={defaultPriority} onAdd={onAdd} />
+          <QuickAddTab today={data.today} defaultPriority={defaultPriority} courses={courses} onAdd={onAdd} />
         )}
       </div>
     </div>
