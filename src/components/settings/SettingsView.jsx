@@ -123,16 +123,15 @@ function BackgroundRemindersRow({ pushStatus }) {
 
 function DesktopNotifSection({ settings, updateSettings, pushStatus }) {
   const supported = 'Notification' in window
-  const permission = supported ? Notification.permission : 'unsupported'
+  // Local state so the section re-renders when the prompt is answered
+  // (updateSettings skips no-op patches, so it can't be used to force that).
+  const [permission, setPermission] = useState(() => (supported ? Notification.permission : 'unsupported'))
 
   function requestPermission() {
     Notification.requestPermission().then(() => {
-      // Force a re-render so the UI reflects the new permission state.
-      // We trigger it by toggling enabled on grant; otherwise just re-render via a no-op patch.
+      setPermission(Notification.permission)
       if (Notification.permission === 'granted') {
         updateSettings({ desktopNotificationsEnabled: true })
-      } else {
-        updateSettings({})
       }
     })
   }

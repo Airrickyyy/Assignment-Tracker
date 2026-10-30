@@ -20,9 +20,12 @@ import, every hour (pg_cron, as a backstop), and when you press **Sync now**.
    - Audience: **External**.
 4. **Data Access → Add or remove scopes** → paste
    `https://www.googleapis.com/auth/calendar.app.created` → **Update** → **Save**.
-5. **Audience → Publish app** (status **In production**).
-   - Why: while the status is **Testing**, Google expires the connection every 7 days and
-     you'd have to reconnect weekly.
+5. **Audience → Test users → Add users** → your Google address → **Save**.
+   - Publishing status stays **Testing**: Google expires the connection about every 7 days,
+     so Settings will ask you to **Connect** again once a week (nothing is lost).
+   - To remove the weekly reconnect, **Publish app** (status **In production**). Google only
+     allows that once Branding has a homepage URL and a privacy policy URL (on an authorized
+     domain), so it waits until JARVIS is hosted (Phase 7). Decided 2026-10-30.
    - JARVIS isn't verified by Google, so when you connect you'll see "Google hasn't verified
      this app". That's expected for a personal app: click **Advanced → Go to JARVIS**.
 6. **Clients → Create client**:

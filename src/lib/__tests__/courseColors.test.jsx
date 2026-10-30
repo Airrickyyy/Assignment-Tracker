@@ -41,6 +41,16 @@ describe('ensureCourseColors', () => {
     expect(ensureCourseColors(saved, ['SYSC 2310'])).toBe(saved)
   })
 
+  // Regression: a new object here made App's course-color effect save
+  // preferences in an endless loop (6.5 GB of Supabase egress, Oct 2026).
+  it('returns the same object when all slots are taken and more courses exist', () => {
+    const full = Object.fromEntries(Array.from({ length: 8 }, (_, i) => [`C${i}1000`, i]))
+    const courses = [...Object.keys(full), 'EXTRA 1000', 'MORE 2000']
+    const first = ensureCourseColors(full, courses)
+    expect(first).toBe(full)
+    expect(ensureCourseColors(first, courses)).toBe(first)
+  })
+
   it('never repeats a color: courses past the eighth get none', () => {
     const courses = Array.from({ length: 10 }, (_, i) => `COUR ${1000 + i}`)
     const map = ensureCourseColors({}, courses)

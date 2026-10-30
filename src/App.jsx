@@ -262,6 +262,10 @@ function App() {
   }
 
   async function updateSettings(patch) {
+    // Nothing changed: skip the state update and the cloud save. Guards against
+    // effects that re-save the same value in a loop (course colors, Oct 2026).
+    const current = settingsRef.current
+    if (Object.keys(patch).every(k => JSON.stringify(patch[k]) === JSON.stringify(current[k]))) return
     // Don't read the merged value out of a setSettings updater: React may defer
     // it (e.g. when called from an effect), leaving it undefined here.
     const next = { ...settingsRef.current, ...patch }

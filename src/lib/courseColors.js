@@ -45,13 +45,17 @@ export function ensureCourseColors(saved, courses) {
 
   const used = new Set(Object.values(map))
   const next = { ...map }
+  let added = 0
   for (const course of missing) {
     const slot = COURSE_PALETTE.findIndex((_, i) => !used.has(i))
     if (slot < 0) break
     next[courseKey(course)] = slot
     used.add(slot)
+    added++
   }
-  return next
+  // With every slot taken, nothing changed: returning a new object here made
+  // App's course-color effect save preferences in an endless loop.
+  return added ? next : map
 }
 
 /** Hex color for a course, or null when it has none. */
