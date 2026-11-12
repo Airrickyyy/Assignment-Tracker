@@ -7,7 +7,7 @@ import './Dashboard.css'
 
 // `assignments` carry the effective status (see lib/assignmentStatus), so
 // 'overdue' reflects today's date rather than the last save.
-function Dashboard({ assignments, schedule, toggleAssignment, toggleTask, settings = {}, onNavigate, now = new Date() }) {
+function Dashboard({ assignments, classMeetings = [], classBreaks = [], toggleAssignment, settings = {}, onNavigate, now = new Date() }) {
   const today   = localDateStr(now)
   const weekEnd = shiftDays(today, 7)
 
@@ -57,7 +57,7 @@ function Dashboard({ assignments, schedule, toggleAssignment, toggleTask, settin
       <PrioritySection assignments={assignments} onToggle={toggleAssignment} />
 
       <div className="dashboard-grid">
-        <TodaySchedule schedule={schedule} onToggle={toggleTask} />
+        <TodaySchedule meetings={classMeetings} breaks={classBreaks} onNavigate={onNavigate} />
         <UpcomingDeadlines assignments={assignments} today={today} />
       </div>
     </div>

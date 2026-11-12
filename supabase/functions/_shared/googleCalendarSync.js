@@ -56,12 +56,23 @@ export function addDays(date, n) {
   return d.toISOString().slice(0, 10)
 }
 
+/** 'HH:MM[:SS]' → '5:00 PM'. */
+function formatClock(time) {
+  const [h, m] = String(time).split(':').map(Number)
+  return `${h % 12 || 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`
+}
+
 /** The event JARVIS wants in Google for one assignment (DB row shape). */
 export function buildEvent(assignment, courseColors) {
   const course = (assignment.course ?? '').trim()
   const done   = assignment.status === 'completed'
   const name   = course ? `${course} · ${assignment.title}` : assignment.title
-  const notes  = (assignment.description ?? '').trim()
+  // Events stay all-day (a deadline isn't a block of time); the due time
+  // leads the description.
+  const notes  = [
+    assignment.due_time ? `Due ${formatClock(assignment.due_time)}` : '',
+    (assignment.description ?? '').trim(),
+  ].filter(Boolean).join('\n')
 
   const event = {
     id:           eventIdFor(assignment.id),

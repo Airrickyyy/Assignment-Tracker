@@ -1,10 +1,14 @@
 import { useState, useEffect, useMemo, useCallback, useRef } from 'react'
 import { supabase } from './lib/supabaseClient'
+import { PAUSED_EVENT } from './lib/requestGuard'
+import { withoutHiddenCourses } from '../supabase/functions/_shared/hiddenCourses.js'
 import Shell from './components/layout/Shell'
 import AuthScreen from './components/auth/AuthScreen'
 import Dashboard from './components/dashboard/Dashboard'
 import AssignmentsView from './components/assignments/AssignmentsView'
 import CalendarView from './components/calendar/CalendarView'
+import ScheduleView from './components/schedule/ScheduleView'
+import LearningView from './components/learning/LearningView'
 import SettingsView from './components/settings/SettingsView'
 import ProgressView from './components/progress/ProgressView'
 import MigrationBanner from './components/migration/MigrationBanner'
@@ -18,7 +22,7 @@ import {
   bulkInsertAssignments,
 } from './lib/assignmentsRepo'
 import { deriveReminders } from './lib/notifications'
-import { withEffectiveStatus } from './lib/assignmentStatus'
+import { effectiveStatus, withEffectiveStatus } from './lib/assignmentStatus'
 import { useFocusTimer } from './lib/useFocusTimer'
 import { BREAK_MIN } from './lib/focusTimer'
 import { fetchFocusSessions, flushFocusSessions, logFocusSession } from './lib/focusRepo'
@@ -27,22 +31,26 @@ import { useDesktopNotifications } from './lib/useDesktopNotifications'
 import { usePushSubscription } from './lib/usePushSubscription'
 import { disablePush } from './lib/pushSubscription'
 import { isDesktopApp } from './lib/platform'
+import { showNotification } from './lib/notify'
 import { onDesktopEvent, toggleQuickPanelWindow } from './lib/desktop'
 import { CourseColorsProvider, ensureCourseColors, listCourses } from './lib/courseColors'
 import { fetchPreferences, upsertPreferences } from './lib/preferencesRepo'
 import { requestGoogleCalendarSync } from './lib/googleCalendarRepo'
 import { loadAssignments, loadSettings, saveSettings, DEFAULT_SETTINGS } from './lib/storage'
-import { sampleSchedule } from './data/sampleData'
+import { deleteLearningItem, fetchLearningItems, insertLearningItem, setLearningItemDone } from './lib/learningRepo'
+import { shiftWeeks, weekStartOf } from './lib/learningList'
+import {
+  deleteClassMeeting, fetchClassMeetings, insertClassMeetings, setTermForAllClasses, updateClassMeeting,
+} from './lib/scheduleRepo'
 
-function deriveStatus(dueDate, currentStatus) {
-  if (currentStatus === 'completed') return 'completed'
-  const today = new Date()
-  today.setHours(0, 0, 0, 0)
-  const due = new Date(dueDate + 'T00:00:00')
-  return due < today ? 'overdue' : 'pending'
+/** Status to store for `assignment` (due date + optional time) given its current one. */
+function deriveStatus(assignment, currentStatus) {
+  return effectiveStatus({ ...assignment, status: currentStatus })
 }
 
-const VIEWS = ['dashboard', 'assignments', 'calendar', 'progress', 'settings']
+const FOCUS_REFETCH_MS = 30_000
+
+const VIEWS = ['dashboard', 'assignments', 'calendar', 'schedule', 'learning', 'progress', 'settings']
 
 // A background push notification opens JARVIS at /?view=<name>.
 // Read it once, then strip it so a refresh doesn't keep forcing that view.
@@ -100,7 +108,8 @@ function App() {
   const [assignmentsError,    setAssignmentsError]   = useState(null)
   const [crudError,          setCrudError]           = useState(null)
   const [settingsError,      setSettingsError]       = useState(null)
-  const [schedule,          setSchedule]          = useState(sampleSchedule)
+  // Set when the request circuit breaker trips (lib/requestGuard.js).
+  const [requestsPaused,     setRequestsPaused]      = useState(null)
   const [settings,          setSettings]          = useState(() => loadSettings())
   // Latest settings, readable synchronously in updateSettings.
   const settingsRef = useRef(settings)
@@ -126,12 +135,15 @@ function App() {
     return () => clearInterval(id)
   }, [])
 
-  const reminders = useMemo(() => deriveReminders(assignments), [assignments, notifTick])
+  // Courses turned off in Settings are left out of every view and reminder.
+  const hiddenCourses = settings.hiddenCourses
+  const shownAssignments = useMemo(() => withoutHiddenCourses(assignments, hiddenCourses), [assignments, hiddenCourses])
+  const reminders = useMemo(() => deriveReminders(shownAssignments), [shownAssignments, notifTick])
 
   // What views display: stored status corrected for dates that have since
   // passed (the DB value only updates on create/edit). notifTick re-derives
   // it across midnight.
-  const viewAssignments = useMemo(() => withEffectiveStatus(assignments), [assignments, notifTick])
+  const viewAssignments = useMemo(() => withEffectiveStatus(shownAssignments), [shownAssignments, notifTick])
 
   useEffect(() => {
     if (!sessionUserId) {
@@ -286,7 +298,7 @@ function App() {
     const existing = assignments.find(a => a.id === id)
     if (!existing) return
     const newStatus = existing.status === 'completed'
-      ? deriveStatus(existing.dueDate, 'pending')
+      ? deriveStatus(existing, 'pending')
       : 'completed'
     try {
       const updated = await repoUpdateAssignment(id, { ...existing, status: newStatus })
@@ -298,7 +310,7 @@ function App() {
 
   async function addAssignment(data) {
     setCrudError(null)
-    const status = deriveStatus(data.dueDate, 'pending')
+    const status = deriveStatus(data, 'pending')
     try {
       const created = await insertAssignment(sessionUserId, { ...data, status })
       setAssignments(prev => [created, ...prev])
@@ -312,7 +324,7 @@ function App() {
   async function updateAssignment(id, data) {
     setCrudError(null)
     const existing = assignments.find(a => a.id === id)
-    const status = deriveStatus(data.dueDate, existing?.status ?? 'pending')
+    const status = deriveStatus(data, existing?.status ?? 'pending')
     try {
       const updated = await repoUpdateAssignment(id, { ...data, status })
       setAssignments(prev => prev.map(a => a.id === id ? updated : a))
@@ -331,10 +343,141 @@ function App() {
     }
   }
 
-  function toggleTask(id) {
-    setSchedule(prev =>
-      prev.map(t => (t.id === id ? { ...t, completed: !t.completed } : t))
-    )
+  // ── Class schedule (migration 009) ───────────────────────────────────────
+  const [classMeetings,        setClassMeetings]        = useState([])
+  const [classMeetingsLoading, setClassMeetingsLoading] = useState(false)
+  const shownMeetings = useMemo(() => withoutHiddenCourses(classMeetings, hiddenCourses), [classMeetings, hiddenCourses])
+
+  useEffect(() => {
+    if (!sessionUserId) { setClassMeetings([]); return }
+    let cancelled = false
+    setClassMeetingsLoading(true)
+    fetchClassMeetings()
+      .then(list => { if (!cancelled) setClassMeetings(list) })
+      .catch(err => { if (!cancelled) setCrudError(`Could not load your class schedule: ${err.message}`) })
+      .finally(() => { if (!cancelled) setClassMeetingsLoading(false) })
+    return () => { cancelled = true }
+  }, [sessionUserId])
+
+  // Each returns true on success so the class dialog knows whether to close.
+  async function addClass({ weekdays, ...fields }) {
+    setCrudError(null)
+    try {
+      const added = await insertClassMeetings(sessionUserId, weekdays.map(weekday => ({ ...fields, weekday })))
+      setClassMeetings(prev => [...prev, ...added])
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  async function updateClass(id, { weekdays, ...fields }) {
+    setCrudError(null)
+    try {
+      const saved = await updateClassMeeting(id, { ...fields, weekday: weekdays[0] })
+      setClassMeetings(prev => prev.map(m => (m.id === id ? saved : m)))
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  async function importClasses(meetings) {
+    setCrudError(null)
+    try {
+      const added = await insertClassMeetings(sessionUserId, meetings)
+      setClassMeetings(prev => [...prev, ...added])
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  // Same term dates on every class (one request).
+  async function setTermForAll(startsOn, endsOn) {
+    setCrudError(null)
+    try {
+      const saved = await setTermForAllClasses(startsOn, endsOn)
+      setClassMeetings(saved)
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  // ── Weekly learning list (migration 014) ─────────────────────────────
+  const [learningItems,        setLearningItems]        = useState([])
+  const [learningItemsLoading, setLearningItemsLoading] = useState(false)
+  const shownLearningItems = useMemo(() => withoutHiddenCourses(learningItems, hiddenCourses), [learningItems, hiddenCourses])
+
+  useEffect(() => {
+    if (!sessionUserId) { setLearningItems([]); return }
+    let cancelled = false
+    setLearningItemsLoading(true)
+    // Unfinished items from any week + the last 8 weeks of finished ones. One request.
+    fetchLearningItems(shiftWeeks(weekStartOf(new Date()), -8))
+      .then(list => { if (!cancelled) setLearningItems(list) })
+      .catch(err => { if (!cancelled) setCrudError(`Could not load your learning list: ${err.message}`) })
+      .finally(() => { if (!cancelled) setLearningItemsLoading(false) })
+    return () => { cancelled = true }
+  }, [sessionUserId])
+
+  async function addLearningItem(item) {
+    setCrudError(null)
+    try {
+      const added = await insertLearningItem(sessionUserId, item)
+      setLearningItems(prev => [...prev, added])
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  async function toggleLearningItem(id, done) {
+    setCrudError(null)
+    try {
+      const saved = await setLearningItemDone(id, done)
+      setLearningItems(prev => prev.map(i => (i.id === id ? saved : i)))
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  async function removeLearningItem(id) {
+    setCrudError(null)
+    try {
+      await deleteLearningItem(id)
+      setLearningItems(prev => prev.filter(i => i.id !== id))
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
+  }
+
+  // No-class days live in preferences (saved only when the user changes them).
+  const classBreaks = settings.classBreaks ?? []
+  function setClassBreaks(next) {
+    updateSettings({ classBreaks: next })
+  }
+
+  async function deleteClass(id) {
+    setCrudError(null)
+    try {
+      await deleteClassMeeting(id)
+      setClassMeetings(prev => prev.filter(m => m.id !== id))
+      return true
+    } catch (err) {
+      setCrudError(err.message)
+      return false
+    }
   }
 
   // ── Desktop notifications ────────────────────────────────────────────────
@@ -392,18 +535,13 @@ function App() {
       logFocusSession(sessionUserId, record).catch(() => {}).finally(refreshFocusSessions)
     },
     onPhaseEnd: ({ phase }) => {
-      if (!notificationsOn || !('Notification' in window) || Notification.permission !== 'granted') return
-      try {
-        new Notification(phase === 'focus' ? 'Focus session complete' : 'Break over', {
-          body: phase === 'focus'
-            ? `Nice work. Take a ${BREAK_MIN}-minute break.`
-            : 'Ready for another focus session?',
-          icon: '/favicon.svg',
-          tag: 'jarvis-focus',
-        })
-      } catch {
-        // restricted context
-      }
+      if (!notificationsOn) return
+      showNotification(phase === 'focus' ? 'Focus session complete' : 'Break over', {
+        body: phase === 'focus'
+          ? `Nice work. Take a ${BREAK_MIN}-minute break.`
+          : 'Ready for another focus session?',
+        tag: 'jarvis-focus',
+      })
     },
   })
 
@@ -454,21 +592,40 @@ function App() {
   }), [])
 
   // Desktop: pick up changes made in the Quick Panel window when this window
-  // regains focus.
+  // regains focus. At most every 30 s: the app runs all day in the tray and
+  // each refetch downloads every assignment.
   useEffect(() => {
     if (!isDesktopApp || !sessionUserId) return
+    let lastFetch = 0
     function onFocus() {
+      if (Date.now() - lastFetch < FOCUS_REFETCH_MS) return
+      lastFetch = Date.now()
       fetchAssignments().then(setAssignments).catch(() => {})
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
   }, [sessionUserId])
 
+  useEffect(() => {
+    function onPaused(e) { setRequestsPaused(e.detail.until) }
+    window.addEventListener(PAUSED_EVENT, onPaused)
+    return () => window.removeEventListener(PAUSED_EVENT, onPaused)
+  }, [])
+
   // ── Routing ──────────────────────────────────────────────────────────────
   if (session === undefined) return null
   if (!session || isRecovery) return <AuthScreen isRecovery={isRecovery} />
 
-  const banner = migrationPending ? (
+  const banner = requestsPaused ? (
+    <div className="crud-error-banner" role="alert">
+      <span className="crud-error-banner-msg">
+        JARVIS sent unusually many requests and stopped contacting the server{' '}
+        {requestsPaused === Infinity ? 'until you restart the app' : 'for 10 minutes'} to protect your Supabase quota.
+        Changes may not save until then. If this keeps happening, tell Claude.
+      </span>
+      <button className="btn-banner-close" onClick={() => setRequestsPaused(null)} aria-label="Dismiss warning">×</button>
+    </div>
+  ) : migrationPending ? (
     <MigrationBanner
       count={localAssignments.length}
       inProgress={migrationInProgress}
@@ -497,9 +654,9 @@ function App() {
     dashboard: (
       <Dashboard
         assignments={viewAssignments}
-        schedule={schedule}
+        classMeetings={shownMeetings}
+        classBreaks={classBreaks}
         toggleAssignment={toggleAssignment}
-        toggleTask={toggleTask}
         settings={settings}
         onNavigate={setActiveView}
       />
@@ -515,7 +672,31 @@ function App() {
         settings={settings}
       />
     ),
-    calendar: <CalendarView assignments={viewAssignments} />,
+    calendar: <CalendarView assignments={viewAssignments} classMeetings={shownMeetings} classBreaks={classBreaks} />,
+    schedule: (
+      <ScheduleView
+        meetings={shownMeetings}
+        loading={classMeetingsLoading}
+        courses={listCourses([...assignments, ...classMeetings])}
+        onAdd={addClass}
+        onUpdate={updateClass}
+        onDelete={deleteClass}
+        onImport={importClasses}
+        onSetTerm={setTermForAll}
+        breaks={classBreaks}
+        onChangeBreaks={setClassBreaks}
+      />
+    ),
+    learning: (
+      <LearningView
+        items={shownLearningItems}
+        loading={learningItemsLoading}
+        courses={listCourses([...assignments, ...classMeetings])}
+        onAdd={addLearningItem}
+        onToggle={toggleLearningItem}
+        onDelete={removeLearningItem}
+      />
+    ),
     progress: <ProgressView focusSessions={focusSessions} assignments={viewAssignments} error={focusError} />,
     settings: (
       <SettingsView
@@ -556,6 +737,8 @@ function App() {
         focus={focus}
         focusToday={focusToday}
         initialTab={focus.timer ? 'focus' : 'today'}
+        classMeetings={shownMeetings}
+        classBreaks={classBreaks}
       />
     </CourseColorsProvider>
   )

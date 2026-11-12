@@ -6,6 +6,8 @@ const VIEW_TITLES = {
   dashboard: 'Dashboard',
   assignments: 'Assignments',
   calendar: 'Calendar',
+  schedule: 'Class Schedule',
+  learning: 'Weekly Learning List',
   progress: 'Progress',
   settings: 'Settings',
 }

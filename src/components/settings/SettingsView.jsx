@@ -15,7 +15,16 @@ import {
 } from '../../lib/googleCalendarRepo'
 import { COURSE_PALETTE, courseKey } from '../../lib/courseColors'
 import { isDesktopApp } from '../../lib/platform'
+import { showNotification } from '../../lib/notify'
+import { hiddenKey, normalizeCourseCode } from '../../../supabase/functions/_shared/hiddenCourses.js'
+import { isStartWithWindowsOn, setStartWithWindows } from '../../lib/desktop'
+import { appleInstallKind, canInstallApp, installApp, isInstalledApp, onInstallChange } from '../../lib/installApp'
 import './SettingsView.css'
+
+// Build time injected by vite.config.js (`define`).
+const BUILD_LABEL = typeof __JARVIS_BUILD__ === 'string'
+  ? new Date(__JARVIS_BUILD__).toLocaleString('en-CA', { dateStyle: 'medium', timeStyle: 'short' })
+  : 'unknown'
 
 const PRIORITY_OPTIONS = [
   { value: 'low',    label: 'Low'    },
@@ -137,17 +146,11 @@ function DesktopNotifSection({ settings, updateSettings, pushStatus }) {
   }
 
   function sendTest() {
-    if (!supported || Notification.permission !== 'granted') return
-    try {
-      const n = new Notification('JARVIS Test', {
-        body: 'Desktop notifications are working.',
-        icon: '/favicon.svg',
-        tag: 'jarvis-test',
-      })
-      setTimeout(() => n.close(), 4000)
-    } catch {
-      // restricted context
-    }
+    const close = showNotification('JARVIS Test', {
+      body: 'Desktop notifications are working.',
+      tag: 'jarvis-test',
+    })
+    setTimeout(close, 4000)
   }
 
   if (!supported) {
@@ -216,6 +219,132 @@ function DesktopNotifSection({ settings, updateSettings, pushStatus }) {
       </p>
       <BackgroundRemindersRow pushStatus={pushStatus} />
     </>
+  )
+}
+
+const APPLE_INSTALL_HINT = {
+  ios: 'In Safari, tap Share → Add to Home Screen, then open JARVIS from the Home Screen.',
+  'mac-safari': 'In Safari, choose File → Add to Dock.',
+}
+
+export function InstallAppSection() {
+  const [available, setAvailable] = useState(canInstallApp)
+  const installed = isInstalledApp()
+
+  useEffect(() => onInstallChange(() => setAvailable(canInstallApp())), [])
+
+  return (
+    <SettingsSection
+      title="Install JARVIS"
+      description="Install this website as an app: its own window, taskbar and Start menu icon, always up to date."
+    >
+      <SettingsRow
+        label={installed ? 'Installed' : 'Install as an app'}
+        description={installed
+          ? 'You are using the installed app.'
+          : available
+            ? 'Chrome or Edge will ask to confirm.'
+            : APPLE_INSTALL_HINT[appleInstallKind()] ?? 'In Chrome or Edge, use the install icon at the right of the address bar (or menu → Cast, save and share → Install).'}
+      >
+        {!installed && available && (
+          <button className="btn-notif-test" onClick={() => installApp()}>Install</button>
+        )}
+      </SettingsRow>
+    </SettingsSection>
+  )
+}
+
+function StartWithWindowsSection() {
+  // null = still checking
+  const [on,    setOn]    = useState(null)
+  const [error, setError] = useState(null)
+
+  useEffect(() => {
+    isStartWithWindowsOn().then(setOn).catch(() => setOn(false))
+  }, [])
+
+  async function change(next) {
+    setError(null)
+    try {
+      await setStartWithWindows(next)
+      setOn(await isStartWithWindowsOn())
+    } catch {
+      setError('Windows did not accept the change. Try again, or check Task Manager → Startup apps.')
+    }
+  }
+
+  return (
+    <SettingsSection
+      title="Desktop App"
+      description="How the JARVIS desktop app runs on this computer."
+    >
+      <SettingsRow
+        label="Start with Windows"
+        description="Open JARVIS in the tray when you sign in, so reminders arrive without opening it yourself."
+      >
+        {on !== null && <Toggle value={on} onChange={change} />}
+      </SettingsRow>
+      {error && <p className="notif-hint bs-notice bs-notice--error" role="status">{error}</p>}
+    </SettingsSection>
+  )
+}
+
+export function HiddenCoursesSection({ hiddenCourses = [], updateSettings }) {
+  const [input, setInput] = useState('')
+  const [error, setError] = useState(null)
+
+  function hide(e) {
+    e.preventDefault()
+    const code = normalizeCourseCode(input)
+    if (!code) { setError('Type a course code like CHEM 1101.'); return }
+    setError(null)
+    setInput('')
+    if (hiddenCourses.some(c => hiddenKey(c) === hiddenKey(code))) return
+    updateSettings({ hiddenCourses: [...hiddenCourses, code].sort() })
+  }
+
+  function show(code) {
+    updateSettings({ hiddenCourses: hiddenCourses.filter(c => c !== code) })
+  }
+
+  return (
+    <SettingsSection
+      title="Turned-off Courses"
+      description="Hide a course everywhere: its assignments and classes, reminders and Google Calendar events. Brightspace stops importing it. Nothing is deleted; turn it back on to see everything again."
+    >
+      <form className="settings-row hidden-course-form" onSubmit={hide} noValidate>
+        <div className="settings-row-label">
+          <label className="settings-label" htmlFor="hidden-course-input">Turn off a course</label>
+          <span className="settings-desc">Course code, e.g. CHEM 1101.</span>
+        </div>
+        <div className="settings-row-control">
+          <input
+            id="hidden-course-input"
+            className="hidden-course-input"
+            value={input}
+            onChange={e => { setInput(e.target.value); setError(null) }}
+            placeholder="CHEM 1101"
+            autoComplete="off"
+            aria-invalid={Boolean(error) || undefined}
+            aria-describedby={error ? 'hidden-course-error' : undefined}
+          />
+          <button type="submit" className="btn-notif-test">Turn off</button>
+        </div>
+      </form>
+      {error && <p id="hidden-course-error" className="notif-hint bs-notice bs-notice--error" role="alert">{error}</p>}
+      {hiddenCourses.length > 0 && (
+        <ul className="hidden-course-list" aria-label="Turned-off courses">
+          {hiddenCourses.map(code => (
+            <li key={code} className="hidden-course">
+              <span>{code}</span>
+              <button type="button" className="btn-notif-test" onClick={() => show(code)}>
+                Turn on
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </SettingsSection>
   )
 }
 
@@ -530,8 +659,13 @@ function GoogleCalendarSection() {
 
 function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBrightspaceSynced }) {
   function reset() {
-    // Course colors are kept: they're tied to courses, not a preference.
-    updateSettings({ ...DEFAULT_SETTINGS, courseColors: settings.courseColors })
+    // Course colors, hidden courses and no-class days are kept: they're data, not a preference.
+    updateSettings({
+      ...DEFAULT_SETTINGS,
+      courseColors: settings.courseColors,
+      hiddenCourses: settings.hiddenCourses,
+      classBreaks: settings.classBreaks,
+    })
   }
 
   return (
@@ -586,11 +720,15 @@ function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBr
         <DesktopNotifSection settings={settings} updateSettings={updateSettings} pushStatus={pushStatus} />
       </SettingsSection>
 
+      {isDesktopApp ? <StartWithWindowsSection /> : <InstallAppSection />}
+
       <CourseColorsSection
         courses={courses}
         courseColors={settings.courseColors}
         updateSettings={updateSettings}
       />
+
+      <HiddenCoursesSection hiddenCourses={settings.hiddenCourses} updateSettings={updateSettings} />
 
       <BrightspaceSection onSynced={onBrightspaceSynced} />
 
@@ -613,6 +751,8 @@ function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBr
       <p className="settings-footer">
         Settings are saved automatically to your account and synced across devices.
         Assignment data is stored separately.
+        <br />
+        {isDesktopApp ? 'Desktop app' : 'Web version'} · built {BUILD_LABEL}
       </p>
     </div>
   )

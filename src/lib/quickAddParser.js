@@ -1,5 +1,5 @@
 // Natural-language quick add: "lab report due fri ELEC 2501 2h !high" →
-// { title, course, dueDate, priority, estimatedHours }. Rule-based, runs on
+// { title, course, dueDate, dueTime, priority, estimatedHours }. Rule-based, runs on
 // the device, no AI. Dates follow the app-wide 'YYYY-MM-DD' local-time
 // convention (see quickPanel.js). Anything not recognised stays in the title,
 // and the Quick add form shows the result so it can be corrected before saving.
@@ -113,12 +113,27 @@ function matchDate(t, i, today) {
   return null
 }
 
-/** Times are recognised so they don't end up in the title; JARVIS stores dates only. */
+const pad2 = n => String(n).padStart(2, '0')
+
+/** '5pm' / '11:59pm' / '17:00' / 'noon' / 'midnight' → 'HH:MM' (24 h). */
+function toClock(word) {
+  if (word === 'noon') return '12:00'
+  // A deadline "at midnight" means the end of that day, not its start.
+  if (word === 'midnight') return '23:59'
+  let m = /^(\d{1,2})(?::(\d{2}))?(am|pm)$/.exec(word)
+  if (m) {
+    const h = Number(m[1]), min = Number(m[2] ?? 0)
+    if (h < 1 || h > 12 || min > 59) return null
+    return `${pad2((h % 12) + (m[3] === 'pm' ? 12 : 0))}:${pad2(min)}`
+  }
+  m = /^([01]?\d|2[0-3]):([0-5]\d)$/.exec(word)
+  return m ? `${pad2(m[1])}:${m[2]}` : null
+}
+
 function matchTime(t, i) {
-  const a = t[i]
-  if (/^(\d{1,2})(:\d{2})?(am|pm)$/.test(a) || /^([01]?\d|2[0-3]):\d{2}$/.test(a)) return { length: 1, value: a }
-  if (a === 'at' && t[i + 1] && matchTime(t, i + 1)) return { length: 2, value: t[i + 1] }
-  if (a === 'noon' || a === 'midnight') return { length: 1, value: a }
+  const clock = toClock(t[i])
+  if (clock) return { length: 1, value: clock }
+  if (t[i] === 'at' && t[i + 1] && toClock(t[i + 1])) return { length: 2, value: toClock(t[i + 1]) }
   return null
 }
 
@@ -175,7 +190,7 @@ export function parseQuickAdd(text, { today, courses = [] }) {
   const words = text.trim().split(/\s+/).filter(Boolean)
   const t = words.map(w => w.toLowerCase().replace(/[,;]$/, ''))
   const used = Array.from({ length: words.length }, () => false)
-  const result = { title: null, course: null, dueDate: null, priority: null, estimatedHours: null, time: null }
+  const result = { title: null, course: null, dueDate: null, priority: null, estimatedHours: null, dueTime: null }
   const matches = []
 
   const take = (i, length, type, value) => {
@@ -191,8 +206,8 @@ export function parseQuickAdd(text, { today, courses = [] }) {
       result.dueDate = hit.value
       take(i, hit.length, 'date', hit.value)
       if (i > 0 && !used[i - 1] && DATE_FILLERS.has(t[i - 1])) used[i - 1] = true
-    } else if (!result.time && (hit = matchTime(t, i))) {
-      result.time = hit.value
+    } else if (!result.dueTime && (hit = matchTime(t, i))) {
+      result.dueTime = hit.value
       take(i, hit.length, 'time', hit.value)
     } else if (!result.estimatedHours && (hit = matchEstimate(t, i))) {
       result.estimatedHours = Math.round(hit.value * 10) / 10

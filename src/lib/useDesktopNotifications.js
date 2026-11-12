@@ -1,4 +1,6 @@
 import { useEffect, useRef } from 'react'
+import { showNotification } from './notify'
+import { dueTimeSuffix } from './dueTime'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -10,7 +12,6 @@ function formatDate(dateStr) {
 }
 
 function fire(type, assignment, onNavigate) {
-  if (!('Notification' in window) || Notification.permission !== 'granted') return
   const isOverdue = type === 'overdue'
   const title = isOverdue
     ? `Overdue: ${assignment.title}`
@@ -18,26 +19,15 @@ function fire(type, assignment, onNavigate) {
   const body = [
     assignment.course || null,
     isOverdue
-      ? `Was due ${formatDate(assignment.dueDate)}`
-      : `Due ${formatDate(assignment.dueDate)}`,
+      ? `Was due ${formatDate(assignment.dueDate)}${dueTimeSuffix(assignment)}`
+      : `Due ${formatDate(assignment.dueDate)}${dueTimeSuffix(assignment)}`,
   ].filter(Boolean).join(' · ')
-  const tag = `jarvis-${type}-${assignment.id}`
-  try {
-    const n = new Notification(title, {
-      body,
-      icon: '/favicon.svg',
-      // tag deduplicates at the OS level — one notification per assignment per type
-      tag,
-      requireInteraction: false,
-    })
-    n.onclick = () => {
-      window.focus()
-      onNavigate?.('assignments')
-      n.close()
-    }
-  } catch (err) {
-    console.warn('Notification() failed:', err)
-  }
+  showNotification(title, {
+    body,
+    // one notification per assignment per type
+    tag: `jarvis-${type}-${assignment.id}`,
+    onClick: () => onNavigate?.('assignments'),
+  })
 }
 
 // ── Hook ──────────────────────────────────────────────────────────────────────

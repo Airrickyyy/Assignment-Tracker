@@ -14,6 +14,7 @@ import {
   planSync,
   selectDueItems,
 } from '../_shared/brightspaceFeed.js'
+import { withoutHiddenCourses } from '../_shared/hiddenCourses.js'
 
 const SUPABASE_URL     = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -75,14 +76,21 @@ async function fetchFeed(url: string): Promise<string> {
 
 async function syncFeed(db: SupabaseClient, feed: Feed): Promise<SyncResult> {
   const text  = await fetchFeed(feed.feed_url)
-  const items = selectDueItems(parseIcs(text, { timeZone: feed.time_zone }), {
+  const { data: prefs } = await db
+    .from('user_preferences')
+    .select('default_priority, hidden_courses')
+    .eq('user_id', feed.user_id)
+    .maybeSingle()
+  // Courses turned off in Settings: nothing new imported, nothing updated.
+  // Once turned back on, the next sync catches up.
+  const items = withoutHiddenCourses(selectDueItems(parseIcs(text, { timeZone: feed.time_zone }), {
     now: new Date(),
     timeZone: feed.time_zone,
-  })
+  }), prefs?.hidden_courses ?? [])
 
   const { data: linkRows, error: linkErr } = await db
     .from('brightspace_items')
-    .select('uid, assignment_id, synced_title, synced_due_date')
+    .select('uid, assignment_id, synced_title, synced_due_date, synced_due_time')
     .eq('user_id', feed.user_id)
   if (linkErr) throw new Error(`links: ${linkErr.message}`)
   const links = new Map((linkRows ?? []).map(r => [r.uid, r]))
@@ -91,11 +99,6 @@ async function syncFeed(db: SupabaseClient, feed: Feed): Promise<SyncResult> {
 
   // ── New items ───────────────────────────────────────────────────────────
   if (inserts.length) {
-    const { data: prefs } = await db
-      .from('user_preferences')
-      .select('default_priority')
-      .eq('user_id', feed.user_id)
-      .maybeSingle()
     const priority = prefs?.default_priority ?? 'medium'
 
     const rows = inserts.map(item => ({
@@ -104,6 +107,7 @@ async function syncFeed(db: SupabaseClient, feed: Feed): Promise<SyncResult> {
       title:        item.title,
       course:       item.course,
       due_date:     item.dueDate,
+      due_time:     item.dueTime,
       priority,
       status:       item.past ? 'completed' : 'pending',
       // Past deadlines count as completed on their due day, not today.
@@ -120,6 +124,7 @@ async function syncFeed(db: SupabaseClient, feed: Feed): Promise<SyncResult> {
         assignment_id:   rows[i].id,
         synced_title:    item.title,
         synced_due_date: item.dueDate,
+        synced_due_time: item.dueTime,
       })),
     )
     if (linkInsErr) {
@@ -139,7 +144,7 @@ async function syncFeed(db: SupabaseClient, feed: Feed): Promise<SyncResult> {
     if (updErr) throw new Error(`update assignment: ${updErr.message}`)
     const { error: linkUpdErr } = await db
       .from('brightspace_items')
-      .update({ synced_title: item.title, synced_due_date: item.dueDate, updated_at: new Date().toISOString() })
+      .update({ synced_title: item.title, synced_due_date: item.dueDate, synced_due_time: item.dueTime, updated_at: new Date().toISOString() })
       .eq('user_id', feed.user_id)
       .eq('uid', item.uid)
     if (linkUpdErr) throw new Error(`update link: ${linkUpdErr.message}`)

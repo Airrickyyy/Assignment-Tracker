@@ -5,6 +5,7 @@ import { invoke } from '@tauri-apps/api/core'
 import { listen } from '@tauri-apps/api/event'
 import { getCurrentWindow } from '@tauri-apps/api/window'
 import { openUrl } from '@tauri-apps/plugin-opener'
+import { disable, enable, isEnabled } from '@tauri-apps/plugin-autostart'
 import { isDesktopApp } from './platform'
 
 /** 'main', 'quickpanel', or null in a browser. */
@@ -31,6 +32,17 @@ export function openExternal(url) {
     return Promise.resolve()
   }
   return openUrl(url)
+}
+
+/** Whether JARVIS starts (in the tray) when the user signs in to Windows. */
+export function isStartWithWindowsOn() {
+  if (!isDesktopApp) return Promise.resolve(false)
+  return isEnabled()
+}
+
+export function setStartWithWindows(on) {
+  if (!isDesktopApp) return Promise.resolve()
+  return on ? enable() : disable()
 }
 
 export function hideCurrentWindow() {

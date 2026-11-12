@@ -1,5 +1,6 @@
 import { supabase } from './supabaseClient'
 import { requestGoogleCalendarSync } from './googleCalendarRepo'
+import { normalizeDueTime } from './dueTime'
 
 // ── Shape mappers ────────────────────────────────────────────────────────────
 
@@ -10,6 +11,7 @@ function toFrontend(row) {
     title:          row.title,
     course:         row.course,
     dueDate:        row.due_date,   // DATE column → 'YYYY-MM-DD' string
+    dueTime:        normalizeDueTime(row.due_time), // TIME (migration 010) → 'HH:MM' or undefined
     priority:       row.priority,
     status:         row.status,
     points:         row.points          != null ? Number(row.points)          : undefined,
@@ -26,6 +28,7 @@ function toDbInsert(userId, data) {
     title:           data.title,
     course:          data.course          ?? '',
     due_date:        data.dueDate,
+    due_time:        data.dueTime || null,
     priority:        data.priority,
     status:          data.status,
     // points is INTEGER in DB — round defensively in case the UI sends a decimal.
@@ -41,6 +44,7 @@ function toDbUpdate(data) {
     title:           data.title,
     course:          data.course          ?? '',
     due_date:        data.dueDate,
+    due_time:        data.dueTime || null,
     priority:        data.priority,
     status:          data.status,
     points:          data.points          != null ? Math.round(data.points)   : null,

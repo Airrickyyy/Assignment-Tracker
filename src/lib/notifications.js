@@ -1,3 +1,5 @@
+import { compareDue, isPastDue } from './dueTime'
+
 // ── Helpers ──────────────────────────────────────────────────────────────────
 
 /** Format a Date as 'YYYY-MM-DD' in the user's local timezone. */
@@ -17,8 +19,8 @@ export const REMINDER_WINDOW_HOURS = 48
  *
  * Rules:
  * - Completed assignments are never included.
- * - An assignment is overdue when its due-date string is strictly before
- *   today's local date string (i.e. the calendar day has passed).
+ * - An assignment is overdue once its deadline has passed: its due time if
+ *   it has one, otherwise the end of its due date (see lib/dueTime).
  * - An assignment is upcoming when it is due today or within the next
  *   REMINDER_WINDOW_HOURS hours, measured from right now.
  * - String comparison on 'YYYY-MM-DD' is safe for ISO dates and keeps
@@ -30,7 +32,6 @@ export const REMINDER_WINDOW_HOURS = 48
  */
 export function deriveReminders(assignments) {
   const now      = new Date()
-  const todayStr = localDateStr(now)
   const windowEnd    = new Date(now.getTime() + REMINDER_WINDOW_HOURS * 60 * 60 * 1000)
   const windowEndStr = localDateStr(windowEnd)
 
@@ -39,15 +40,15 @@ export function deriveReminders(assignments) {
 
   for (const a of assignments) {
     if (a.status === 'completed') continue
-    if (a.dueDate < todayStr) {
+    if (isPastDue(a, now)) {
       overdue.push(a)
     } else if (a.dueDate <= windowEndStr) {
       upcoming.push(a)
     }
   }
 
-  upcoming.sort((a, b) =>  a.dueDate.localeCompare(b.dueDate))
-  overdue.sort( (a, b) => -a.dueDate.localeCompare(b.dueDate)) // most recent first
+  upcoming.sort(compareDue)
+  overdue.sort((a, b) => compareDue(b, a)) // most recent first
 
   return { upcoming, overdue, total: upcoming.length + overdue.length }
 }

@@ -1,6 +1,9 @@
 import { useState } from 'react'
 import './CalendarView.css'
 import { CourseSwatch, colorForCourse, useCourseColors } from '../../lib/courseColors'
+import { compareDue } from '../../lib/dueTime'
+import { formatTime } from '../../lib/classSchedule'
+import DayTimelineModal from './DayTimelineModal'
 
 const WEEKDAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat']
 const MONTH_NAMES = [
@@ -50,11 +53,13 @@ function ChevronRight() {
   )
 }
 
-function CalendarView({ assignments = [] }) {
+function CalendarView({ assignments = [], classMeetings = [], classBreaks = [] }) {
   const today = new Date()
   const [viewYear,  setViewYear]  = useState(today.getFullYear())
   const [viewMonth, setViewMonth] = useState(today.getMonth())
   const [selectedKey, setSelectedKey] = useState(null)
+  // Day shown in the timeline pop-up (double-click a day), or null.
+  const [openKey, setOpenKey] = useState(null)
   const courseColors = useCourseColors()
 
   const todayKey = formatDateKey(today)
@@ -66,6 +71,7 @@ function CalendarView({ assignments = [] }) {
     if (!byDate[a.dueDate]) byDate[a.dueDate] = []
     byDate[a.dueDate].push(a)
   }
+  for (const list of Object.values(byDate)) list.sort(compareDue)
 
   // Count assignments in current view month
   const monthStr = `${viewYear}-${String(viewMonth + 1).padStart(2, '0')}`
@@ -99,7 +105,7 @@ function CalendarView({ assignments = [] }) {
   const weekEndKey = formatDateKey(weekEnd)
   const thisWeekAssignments = assignments
     .filter(a => a.dueDate >= todayKey && a.dueDate <= weekEndKey)
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+    .sort(compareDue)
 
   const selectedAssignments = selectedKey ? (byDate[selectedKey] ?? []) : []
   const selectedDateLabel = selectedKey
@@ -162,6 +168,8 @@ function CalendarView({ assignments = [] }) {
                 hasDue           ? 'cal-day--has-due'  : '',
               ].join(' ')}
               onClick={() => handleDayClick(key)}
+              onDoubleClick={() => { setSelectedKey(key); setOpenKey(key) }}
+              title="Double-click for the day's classes and times"
               role="button"
               tabIndex={0}
               aria-label={
@@ -197,6 +205,11 @@ function CalendarView({ assignments = [] }) {
         <div className="cal-detail-header">
           <h3 className="cal-detail-date">{panelTitle}</h3>
           {selectedKey && (
+            <button className="cal-detail-open" onClick={() => setOpenKey(selectedKey)}>
+              Day view
+            </button>
+          )}
+          {selectedKey && (
             <button className="cal-detail-close" onClick={() => setSelectedKey(null)} aria-label="Back to this week">
               <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" width="14" height="14" aria-hidden="true">
                 <path d="M4 4l12 12M16 4L4 16" strokeLinecap="round" />
@@ -223,7 +236,8 @@ function CalendarView({ assignments = [] }) {
                   <span className="cal-detail-title">{a.title}</span>
                   <span className="cal-detail-meta">
                     {!selectedKey && new Date(a.dueDate + 'T00:00:00').toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' })}
-                    {!selectedKey && ' · '}
+                    {a.dueTime && `${selectedKey ? '' : ' '}${formatTime(a.dueTime)}`}
+                    {(!selectedKey || a.dueTime) && ' · '}
                     <CourseSwatch course={a.course} />
                     {a.course}
                     {a.points != null ? ` · ${a.points} pts` : ''}
@@ -242,6 +256,16 @@ function CalendarView({ assignments = [] }) {
         )}
       </div>
       </div>
+      {openKey && (
+        <DayTimelineModal
+          dateKey={openKey}
+          assignments={assignments}
+          meetings={classMeetings}
+          breaks={classBreaks}
+          onChangeDate={key => { setOpenKey(key); setSelectedKey(key) }}
+          onClose={() => setOpenKey(null)}
+        />
+      )}
     </div>
   )
 }

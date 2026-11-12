@@ -23,6 +23,18 @@ Prioritize reliability, good architecture, polished UI/UX and genuinely useful f
 - Don't build advanced features on top of broken auth or unreliable data sync.
 - Never log auth tokens, secrets or complete user identifiers. Keep API keys out of frontend code.
 
+## Supabase usage limit — hard rule (user, 2026-11-02)
+
+The project is on Supabase probation after the Oct 2026 overrun (a stale desktop build looping on preference saves). **JARVIS must never exceed a free-plan limit again.**
+
+- Free-plan limits: egress 5 GB/month, log ingestion 1 GB/month, database 500 MB, Edge Function invocations 500k/month. Billing cycle starts on the 9th.
+- **If usage reaches 80% of any limit, or any limit is exceeded, shut it down immediately — don't wait to debug first.** The user pre-approved this:
+  1. Pause the Supabase project (Dashboard → Project Settings → General → Pause project). If you can't do it yourself, tell the user to do it right away.
+  2. Take the hosted site offline (`npx vercel remove jarvis --yes`, or tell the user).
+  3. Tell the user, then find the cause before anything is turned back on.
+- Check the Usage page whenever usage could have changed (new features that query Supabase, new users, a new desktop build).
+- Any change that adds polling, realtime, retries or per-user cron work must state its expected request volume, and stays behind the request circuit breaker (`src/lib/requestGuard.js`).
+
 ## Tech stack
 
 - **Frontend:** React + JavaScript (TypeScript a possible future improvement), Vite

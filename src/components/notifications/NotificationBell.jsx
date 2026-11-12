@@ -1,6 +1,7 @@
 import { useState, useEffect, useRef } from 'react'
 import './NotificationBell.css'
 import { CourseSwatch } from '../../lib/courseColors'
+import { dueTimeSuffix } from '../../lib/dueTime'
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
@@ -46,7 +47,7 @@ function NotifItem({ assignment, type, onClick }) {
         <span className={`notif-item-label${type === 'overdue' ? ' notif-label--overdue' : ''}`}>
           {type === 'overdue' ? 'Overdue' : formatDueLabel(assignment.dueDate)}
         </span>
-        <span className="notif-item-date">{formatShortDate(assignment.dueDate)}</span>
+        <span className="notif-item-date">{formatShortDate(assignment.dueDate)}{dueTimeSuffix(assignment)}</span>
       </span>
     </button>
   )

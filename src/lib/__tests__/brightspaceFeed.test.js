@@ -129,6 +129,7 @@ describe('selectDueItems', () => {
       title: 'Assignment 1',
       course: 'SYSC 1006',
       dueDate: '2026-10-17',
+      dueTime: '20:30',
       dueAt: '2026-10-18T00:30:00.000Z',
       past: false,
     })
@@ -142,8 +143,8 @@ describe('selectDueItems', () => {
       vevent({ uid: '1', summary: 'A - Due', start: '20261024T035900Z' }),
       vevent({ uid: '2', summary: 'B - Due', start: '20261117T045900Z' }),
     ))
-    expect(before.dueDate).toBe('2026-10-23')
-    expect(after.dueDate).toBe('2026-11-16')
+    expect([before.dueDate, before.dueTime]).toEqual(['2026-10-23', '23:59'])
+    expect([after.dueDate, after.dueTime]).toEqual(['2026-11-16', '23:59'])
   })
 
   it('marks past deadlines and skips earlier terms', () => {
@@ -197,10 +198,11 @@ describe('helpers', () => {
 })
 
 describe('planSync', () => {
-  const item = (uid, extra = {}) => ({ uid, title: `T${uid}`, dueDate: '2026-10-20', ...extra })
+  const item = (uid, extra = {}) => ({ uid, title: `T${uid}`, dueDate: '2026-10-20', dueTime: '23:59', ...extra })
+  const link = (extra = {}) => ({ assignment_id: 'A', synced_title: 'Ta', synced_due_date: '2026-10-20', synced_due_time: '23:59:00', ...extra })
 
   it('inserts new items, leaves unchanged ones alone', () => {
-    const links = new Map([['a', { assignment_id: 'A', synced_title: 'Ta', synced_due_date: '2026-10-20' }]])
+    const links = new Map([['a', link()]])
     const plan = planSync([item('a'), item('b')], links)
     expect(plan.inserts.map(i => i.uid)).toEqual(['b'])
     expect(plan.updates).toEqual([])
@@ -208,13 +210,23 @@ describe('planSync', () => {
   })
 
   it('updates only the fields Brightspace changed', () => {
-    const links = new Map([['a', { assignment_id: 'A', synced_title: 'Ta', synced_due_date: '2026-10-18' }]])
+    const links = new Map([['a', link({ synced_due_date: '2026-10-18' })]])
     const plan = planSync([item('a')], links)
     expect(plan.updates).toEqual([{ item: item('a'), assignmentId: 'A', patch: { due_date: '2026-10-20' } }])
   })
 
+  it('fills in the due time of items imported before due times existed', () => {
+    const links = new Map([['a', link({ synced_due_time: null })]])
+    expect(planSync([item('a')], links).updates[0].patch).toEqual({ due_time: '23:59' })
+  })
+
+  it('updates the time when Brightspace moves it', () => {
+    const links = new Map([['a', link({ synced_due_time: '17:00:00' })]])
+    expect(planSync([item('a')], links).updates[0].patch).toEqual({ due_time: '23:59' })
+  })
+
   it('does not re-create an assignment the user deleted', () => {
-    const links = new Map([['a', { assignment_id: null, synced_title: 'Ta', synced_due_date: '2026-10-20' }]])
+    const links = new Map([['a', link({ assignment_id: null })]])
     const plan = planSync([item('a', { dueDate: '2026-10-25' })], links)
     expect(plan.inserts).toEqual([])
     expect(plan.updates).toEqual([])

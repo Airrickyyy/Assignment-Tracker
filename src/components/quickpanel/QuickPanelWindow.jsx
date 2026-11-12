@@ -1,12 +1,14 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { supabase } from '../../lib/supabaseClient'
 import { fetchAssignments, insertAssignment, updateAssignment } from '../../lib/assignmentsRepo'
-import { withEffectiveStatus } from '../../lib/assignmentStatus'
+import { effectiveStatus, withEffectiveStatus } from '../../lib/assignmentStatus'
 import { localDateStr } from '../../lib/quickPanel'
 import { loadSettings } from '../../lib/storage'
 import { hideCurrentWindow, onDesktopEvent, showMainWindow } from '../../lib/desktop'
 import { useFocusTimer } from '../../lib/useFocusTimer'
 import { fetchFocusSessions, logFocusSession } from '../../lib/focusRepo'
+import { fetchClassMeetings } from '../../lib/scheduleRepo'
+import { withoutHiddenCourses } from '../../../supabase/functions/_shared/hiddenCourses.js'
 import { CourseColorsProvider } from '../../lib/courseColors'
 import QuickPanel from './QuickPanel'
 
@@ -20,6 +22,7 @@ import QuickPanel from './QuickPanel'
 function QuickPanelWindow() {
   const [session, setSession] = useState(undefined)
   const [assignments, setAssignments] = useState([])
+  const [classMeetings, setClassMeetings] = useState([])
   const [loading, setLoading] = useState(true)
   const [error, setError] = useState(null)
   const [shownCount, setShownCount] = useState(0)
@@ -47,6 +50,7 @@ function QuickPanelWindow() {
     fetchFocusSessions(startOfToday)
       .then(list => setFocusToday({ seconds: list.reduce((n, s) => n + s.durationSeconds, 0), sessions: list.length }))
       .catch(() => {})
+    fetchClassMeetings().then(setClassMeetings).catch(() => {})
     try {
       setAssignments(await fetchAssignments())
       setError(null)
@@ -77,16 +81,22 @@ function QuickPanelWindow() {
     return () => document.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  const view = useMemo(() => withEffectiveStatus(assignments), [assignments, shownCount])
+  // Hidden courses (Settings → Courses) come from the main window's saved settings.
+  const hiddenCourses = useMemo(() => loadSettings().hiddenCourses, [shownCount])
+  const view = useMemo(
+    () => withEffectiveStatus(withoutHiddenCourses(assignments, hiddenCourses)),
+    [assignments, hiddenCourses, shownCount],
+  )
   // The main window saves settings (incl. course colors) to shared localStorage.
   const courseColors = useMemo(() => loadSettings().courseColors, [shownCount])
+  // Days off (Schedule page) also come from the shared saved settings.
+  const classBreaks = useMemo(() => loadSettings().classBreaks ?? [], [shownCount])
 
   async function toggle(id) {
     const existing = assignments.find(a => a.id === id)
     if (!existing) return
-    const today = localDateStr(new Date())
     const status = existing.status === 'completed'
-      ? (existing.dueDate < today ? 'overdue' : 'pending')
+      ? effectiveStatus({ ...existing, status: 'pending' })
       : 'completed'
     try {
       const updated = await updateAssignment(id, { ...existing, status })
@@ -97,7 +107,7 @@ function QuickPanelWindow() {
   }
 
   async function add(data) {
-    const status = data.dueDate < localDateStr(new Date()) ? 'overdue' : 'pending'
+    const status = effectiveStatus({ ...data, status: 'pending' })
     try {
       const created = await insertAssignment(userId, { ...data, status })
       setAssignments(prev => [created, ...prev])
@@ -132,6 +142,8 @@ function QuickPanelWindow() {
               focus={focus}
               focusToday={focusToday}
               initialTab={focus.timer ? 'focus' : 'today'}
+              classMeetings={withoutHiddenCourses(classMeetings, hiddenCourses)}
+        classBreaks={classBreaks}
             />
           </CourseColorsProvider>
         </>

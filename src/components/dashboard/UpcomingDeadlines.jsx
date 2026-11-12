@@ -1,6 +1,7 @@
 import { daysUntil } from '../../lib/assignmentStatus'
 import './UpcomingDeadlines.css'
 import { CourseSwatch } from '../../lib/courseColors'
+import { compareDue, dueTimeSuffix } from '../../lib/dueTime'
 
 function formatDate(dateStr) {
   return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
@@ -21,7 +22,7 @@ function daysLeft(dateStr, status, today) {
 function UpcomingDeadlines({ assignments, today }) {
   const upcoming = assignments
     .filter(a => a.status !== 'completed')
-    .sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
+    .sort(compareDue)
     .slice(0, 6)
 
   return (
@@ -38,7 +39,7 @@ function UpcomingDeadlines({ assignments, today }) {
                 <span className="deadline-course"><CourseSwatch course={a.course} />{a.course}</span>
               </div>
               <div className="deadline-meta">
-                <span className="deadline-date">{formatDate(a.dueDate)}</span>
+                <span className="deadline-date">{formatDate(a.dueDate)}{dueTimeSuffix(a)}</span>
                 <span className={`deadline-tag ${cls}`}>{label}</span>
               </div>
             </li>

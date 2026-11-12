@@ -1,20 +1,20 @@
-import { localDateStr } from './quickPanel'
+import { isPastDue } from './dueTime'
 
 // The stored `status` column is only recomputed on create/edit, so an
 // assignment saved as 'pending' stays 'pending' after its due date passes.
 // Views use the effective status instead: completed stays completed,
-// anything else is overdue once its due date (local calendar day) has passed.
+// anything else is overdue once its deadline has passed: its due time if it
+// has one, otherwise the end of its due date (local time).
 
-export function effectiveStatus(assignment, today) {
+export function effectiveStatus(assignment, now = new Date()) {
   if (assignment.status === 'completed') return 'completed'
-  return assignment.dueDate < today ? 'overdue' : 'pending'
+  return isPastDue(assignment, now) ? 'overdue' : 'pending'
 }
 
 /** Assignments with `status` replaced by the effective status. Unchanged items keep their identity. */
 export function withEffectiveStatus(assignments, now = new Date()) {
-  const today = localDateStr(now)
   return assignments.map(a => {
-    const status = effectiveStatus(a, today)
+    const status = effectiveStatus(a, now)
     return status === a.status ? a : { ...a, status }
   })
 }

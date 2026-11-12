@@ -26,9 +26,7 @@ function renderDashboard() {
   return render(
     <Dashboard
       assignments={withEffectiveStatus(STORED, NOW)}
-      schedule={[]}
       toggleAssignment={() => {}}
-      toggleTask={() => {}}
       settings={{ overdueReminder: 'banner' }}
       now={NOW}
     />,

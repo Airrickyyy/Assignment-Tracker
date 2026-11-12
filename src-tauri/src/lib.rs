@@ -6,6 +6,11 @@
 // - "quickpanel": frameless, transparent, always-on-top Quick Panel, hidden
 //   until Ctrl+Space (global) or the tray menu toggles it. The web app renders
 //   only the panel when its window label is "quickpanel".
+//
+// Windows notifications go through tauri-plugin-notification, which replaces
+// the web Notification API in both windows. "Start with Windows" (Settings)
+// uses tauri-plugin-autostart; that launch passes AUTOSTART_ARG and stays in
+// the tray instead of opening the main window.
 
 use tauri::{
     menu::{Menu, MenuItem},
@@ -15,6 +20,9 @@ use tauri::{
 
 const MAIN: &str = "main";
 const QUICK_PANEL: &str = "quickpanel";
+
+/// Added to the command line Windows runs at sign-in.
+const AUTOSTART_ARG: &str = "--autostart";
 
 /// Gap between the top of the screen and the panel, in logical pixels.
 const PANEL_TOP_MARGIN: f64 = 48.0;
@@ -127,6 +135,23 @@ fn register_panel_shortcut(app: &tauri::App) -> Result<(), Box<dyn std::error::E
     Ok(())
 }
 
+/// Clicking a JARVIS toast opens the app; reminder toasts open Assignments.
+fn handle_notification_clicks(app: &tauri::App) -> tauri::Result<()> {
+    use tauri_plugin_notification::NotificationExt;
+
+    let handle = app.handle().clone();
+    app.notification()
+        .on_action(move |action| {
+            let title = action
+                .notification()
+                .and_then(|n| n.title())
+                .unwrap_or_default();
+            let is_reminder = title.starts_with("Due soon") || title.starts_with("Overdue");
+            show_main_window(&handle, is_reminder.then(|| "assignments".to_string()));
+        })
+        .map_err(|err| tauri::Error::Anyhow(err.into()))
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
@@ -137,7 +162,14 @@ pub fn run() {
     let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
         show_main_window(app, None);
     }));
+    #[cfg(desktop)]
+    let builder = builder.plugin(
+        tauri_plugin_autostart::Builder::new()
+            .args([AUTOSTART_ARG])
+            .build(),
+    );
     builder
+        .plugin(tauri_plugin_notification::init())
         // Opens Google sign-in (Settings → Google Calendar) in the system browser.
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
@@ -149,6 +181,13 @@ pub fn run() {
                 )?;
             }
             build_tray(app)?;
+            handle_notification_clicks(app)?;
+            // The main window starts hidden (tauri.conf.json) so a sign-in
+            // launch doesn't flash it on screen.
+            let autostarted = std::env::args().any(|arg| arg == AUTOSTART_ARG);
+            if !autostarted {
+                show_main_window(app.handle(), None);
+            }
             #[cfg(desktop)]
             register_panel_shortcut(app)?;
             Ok(())

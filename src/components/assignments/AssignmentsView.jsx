@@ -2,6 +2,7 @@ import { useState } from 'react'
 import AssignmentModal from './AssignmentModal'
 import './AssignmentsView.css'
 import { CourseSwatch } from '../../lib/courseColors'
+import { compareDue, dueTimeSuffix } from '../../lib/dueTime'
 
 const FILTERS = ['all', 'pending', 'overdue', 'completed']
 
@@ -36,7 +37,7 @@ function AssignmentsView({ assignments, assignmentsLoading = false, toggleAssign
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
 
   const filtered = filter === 'all' ? assignments : assignments.filter(a => a.status === filter)
-  const sorted = [...filtered].sort((a, b) => new Date(a.dueDate) - new Date(b.dueDate))
+  const sorted = [...filtered].sort(compareDue)
 
   function openAdd() {
     setEditingAssignment(null)
@@ -121,7 +122,7 @@ function AssignmentsView({ assignments, assignmentsLoading = false, toggleAssign
                 {a.description && <span className="assignment-desc">{a.description}</span>}
               </div>
               <div className="assignment-meta">
-                <span className="assignment-date">{formatDate(a.dueDate)}</span>
+                <span className="assignment-date">{formatDate(a.dueDate)}{dueTimeSuffix(a)}</span>
                 <span className={`assignment-status-tag status--${a.status}`}>
                   {a.status.charAt(0).toUpperCase() + a.status.slice(1)}
                 </span>

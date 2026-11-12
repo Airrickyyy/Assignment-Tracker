@@ -86,6 +86,12 @@ describe('buildEvent', () => {
     expect(plan.updates[0].summary).toBe('🔴 ELEC 2501 · Lab 4')
   })
 
+  it('puts the due time first in the description', () => {
+    const e = buildEvent(assignment({ due_time: '17:00:00', description: 'Upload to Brightspace' }), {})
+    expect(e.description.startsWith('Due 5:00 PM\nUpload to Brightspace\n\n')).toBe(true)
+    expect(e.start).toEqual({ date: '2026-10-31' })
+  })
+
   it('uses the title alone when there is no course', () => {
     expect(buildEvent(assignment({ course: '' }), {}).summary).toBe('Lab 4')
   })

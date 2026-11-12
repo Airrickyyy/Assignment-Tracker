@@ -2,6 +2,8 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { buildQuickPanelData, dueLabel, shiftDays } from '../../lib/quickPanel'
 import { extractPriorityFlag, parseQuickAdd } from '../../lib/quickAddParser'
 import { BREAK_MIN, FOCUS_PRESETS_MIN, formatClock } from '../../lib/focusTimer'
+import { formatTime, kindLabel, nowAndNext } from '../../lib/classSchedule'
+import { isPastDue } from '../../lib/dueTime'
 import './QuickPanel.css'
 import { CourseSwatch, listCourses } from '../../lib/courseColors'
 
@@ -64,8 +66,8 @@ function Tile({ icon, label, value, tone = 'default', onClick }) {
   )
 }
 
-function AssignmentRow({ assignment, today, busy, onComplete, onOpen }) {
-  const overdue = assignment.dueDate < today
+function AssignmentRow({ assignment, today, now, busy, onComplete, onOpen }) {
+  const overdue = isPastDue(assignment, now)
   return (
     <li className="qp-row">
       <span className={`qp-dot qp-dot--${assignment.priority}`} aria-hidden="true" />
@@ -74,7 +76,7 @@ function AssignmentRow({ assignment, today, busy, onComplete, onOpen }) {
         {assignment.course && <span className="qp-row-course"><CourseSwatch course={assignment.course} />{assignment.course}</span>}
       </span>
       <span className={`qp-row-due${overdue ? ' qp-row-due--overdue' : ''}`}>
-        {dueLabel(assignment.dueDate, today)}
+        {dueLabel(assignment.dueDate, today, assignment.dueTime)}
       </span>
       <button
         type="button"
@@ -111,6 +113,7 @@ function AssignmentList({ title, tone, items, ...rowProps }) {
             assignment={a}
             busy={rowProps.busyIds.has(a.id)}
             today={rowProps.today}
+            now={rowProps.now}
             onComplete={rowProps.onComplete}
             onOpen={rowProps.onOpen}
           />
@@ -147,11 +150,39 @@ function Ring({ fraction, value, label, detail, tone = 'accent', size = 96 }) {
 
 // ── Tabs ──────────────────────────────────────────────────────────────────────
 
-function TodayTab({ data, listProps, onTab }) {
+/** "Now: SYSC 2310 Lecture until 11:25 AM" / "Next: …" from the class schedule. */
+function ClassLine({ meetings, breaks, now }) {
+  const { current, next } = nowAndNext(meetings, now, breaks)
+  if (!current && !next) return null
+  const describe = m => `${m.course} ${kindLabel(m.kind)}${m.location ? ` · ${m.location}` : ''}`
+  return (
+    <ul className="qp-classes" aria-label="Classes">
+      {current && (
+        <li className="qp-class qp-class--now">
+          <span className="qp-class-label">Now</span>
+          <CourseSwatch course={current.course} />
+          <span className="qp-class-name">{describe(current)}</span>
+          <span className="qp-class-time">until {formatTime(current.endTime)}</span>
+        </li>
+      )}
+      {next && (
+        <li className="qp-class">
+          <span className="qp-class-label">Next</span>
+          <CourseSwatch course={next.course} />
+          <span className="qp-class-name">{describe(next)}</span>
+          <span className="qp-class-time">{formatTime(next.startTime)}</span>
+        </li>
+      )}
+    </ul>
+  )
+}
+
+function TodayTab({ data, listProps, onTab, classMeetings, classBreaks, now }) {
   const { dueToday, dueTomorrow, next7, overdue } = data
   const empty = !overdue.length && !dueToday.length && !dueTomorrow.length
   return (
     <>
+      <ClassLine meetings={classMeetings} breaks={classBreaks} now={now} />
       <div className="qp-tiles">
         <Tile icon="today"   label="Due today"   value={dueToday.length} tone={dueToday.length ? 'warn' : 'default'} onClick={() => onTab('upcoming')} />
         <Tile icon="week"    label="Next 7 days" value={next7.length} onClick={() => onTab('upcoming')} />
@@ -303,17 +334,17 @@ const UNDERSTOOD_LABELS = {
   course:   v => v,
   priority: v => `${v} priority`,
   estimate: v => `${v}h estimate`,
-  time:     v => `${v} (time not saved)`,
+  time:     v => `due ${formatTime(v)}`,
 }
 
-const FORM_FIELDS = ['title', 'course', 'dueDate', 'priority', 'estimatedHours']
+const FORM_FIELDS = ['title', 'course', 'dueDate', 'dueTime', 'priority', 'estimatedHours']
 
 function QuickAddTab({ today, defaultPriority, courses, onAdd }) {
   const ids = useId()
   const lineRef = useRef(null)
   const titleRef = useRef(null)
   const defaults = () => ({
-    title: '', course: '', dueDate: shiftDays(today, 1), priority: defaultPriority, estimatedHours: '',
+    title: '', course: '', dueDate: shiftDays(today, 1), dueTime: '', priority: defaultPriority, estimatedHours: '',
   })
   const [form, setForm] = useState(defaults)
   // One-line entry ("lab due fri ELEC 2501 2h") fills the fields below; a
@@ -343,6 +374,7 @@ function QuickAddTab({ today, defaultPriority, courses, onAdd }) {
       title:          parsed.title ?? '',
       course:         parsed.course ?? '',
       dueDate:        parsed.dueDate ?? base.dueDate,
+      dueTime:        parsed.dueTime ?? '',
       priority:       parsed.priority ?? base.priority,
       estimatedHours: parsed.estimatedHours ?? '',
     }
@@ -371,12 +403,13 @@ function QuickAddTab({ today, defaultPriority, courses, onAdd }) {
       title,
       course: form.course.trim(),
       dueDate: form.dueDate,
+      ...(form.dueTime ? { dueTime: form.dueTime } : {}),
       priority,
       ...(form.estimatedHours !== '' && hours > 0 ? { estimatedHours: hours } : {}),
     })
     setSaving(false)
     if (ok) {
-      setStatus(`Added “${title}” — due ${dueLabel(form.dueDate, today).toLowerCase()}.`)
+      setStatus(`Added “${title}” — due ${dueLabel(form.dueDate, today, form.dueTime).toLowerCase()}.`)
       if (line) {
         // Typed as one line: start the next one from a clean slate.
         setForm(defaults())
@@ -410,7 +443,7 @@ function QuickAddTab({ today, defaultPriority, courses, onAdd }) {
               ))}</>
             : line.trim()
               ? 'No date, course or priority found yet: due tomorrow by default.'
-              : 'Dates (fri, tomorrow, nov 12), courses, !high / !low, estimates (2h). Enter adds it.'}
+              : 'Dates (fri, tomorrow, nov 12), times (5pm), courses, !high / !low, estimates (2h). Enter adds it.'}
         </p>
       </div>
       <div className="qp-field qp-field--wide">
@@ -428,6 +461,10 @@ function QuickAddTab({ today, defaultPriority, courses, onAdd }) {
       <div className="qp-field">
         <label htmlFor={`${ids}-due`}>Due</label>
         <input id={`${ids}-due`} type="date" value={form.dueDate} onChange={set('dueDate')} />
+      </div>
+      <div className="qp-field">
+        <label htmlFor={`${ids}-time`}>Time</label>
+        <input id={`${ids}-time`} type="time" value={form.dueTime} onChange={set('dueTime')} title="Optional. Empty = end of day." />
       </div>
       <div className="qp-field">
         <label htmlFor={`${ids}-priority`}>Priority</label>
@@ -467,6 +504,8 @@ function QuickPanel({
   focus,
   focusToday,
   initialTab = 'today',
+  classMeetings = [],
+  classBreaks = [],
   now,
 }) {
   const ids = useId()
@@ -508,7 +547,7 @@ function QuickPanel({
   // The Focus tab appears only when the host provides a timer.
   const tabs = focus ? TABS : TABS.filter(t => t.id !== 'focus')
 
-  const listProps = { today: data.today, busyIds, onComplete: complete, onOpen: openAssignments }
+  const listProps = { today: data.today, now: now ?? new Date(), busyIds, onComplete: complete, onOpen: openAssignments }
 
   return (
     <div className="qp">
@@ -546,7 +585,7 @@ function QuickPanel({
         {loading && tab !== 'add' && tab !== 'focus' ? (
           <p className="qp-empty">Loading assignments…</p>
         ) : tab === 'today' ? (
-          <TodayTab data={data} listProps={listProps} onTab={setTab} />
+          <TodayTab data={data} listProps={listProps} onTab={setTab} classMeetings={classMeetings} classBreaks={classBreaks} now={now ?? new Date()} />
         ) : tab === 'upcoming' ? (
           <UpcomingTab data={data} listProps={listProps} onViewAll={openAssignments} />
         ) : tab === 'focus' && focus ? (

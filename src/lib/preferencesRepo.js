@@ -8,6 +8,8 @@ function toFrontend(row) {
     showCompletedOnDashboard: row.show_completed_on_dashboard,
     overdueReminder:          row.overdue_reminder,
     courseColors:             row.course_colors ?? {},
+    hiddenCourses:            row.hidden_courses ?? [], // migration 012
+    classBreaks:              row.class_breaks ?? [],   // migration 013
   }
 }
 
@@ -18,6 +20,8 @@ function toDb(userId, settings) {
     show_completed_on_dashboard: settings.showCompletedOnDashboard,
     overdue_reminder:            settings.overdueReminder,
     course_colors:               settings.courseColors ?? {},
+    hidden_courses:              settings.hiddenCourses ?? [],
+    class_breaks:                settings.classBreaks ?? [],
     updated_at:                  new Date().toISOString(),
   }
 }

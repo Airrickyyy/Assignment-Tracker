@@ -1,0 +1,225 @@
+.day-modal-backdrop {
+  z-index: 1000;
+}
+
+.day-modal {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-top: 2px solid var(--accent-bright);
+  border-radius: var(--radius-lg);
+  width: 100%;
+  max-width: 480px;
+  max-height: calc(100vh - 48px);
+  overflow-y: auto;
+  padding: 16px 20px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  box-shadow: 0 24px 48px rgba(60, 30, 10, 0.25);
+  outline: none;
+}
+
+.day-modal-header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.day-modal-title {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text);
+  text-align: center;
+}
+
+.day-modal-today {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.day-modal-step,
+.day-modal-close {
+  width: 30px;
+  height: 30px;
+  border-radius: var(--radius);
+  font-size: 18px;
+  line-height: 1;
+  color: var(--text-secondary);
+  background: transparent;
+}
+
+.day-modal-step:hover,
+.day-modal-close:hover {
+  background: var(--card-hover);
+  color: var(--text);
+}
+
+.day-modal-heading {
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  margin-bottom: 8px;
+}
+
+.day-modal-empty {
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+/* ── Classes timeline ───────────────────────────────────────────────── */
+.day-timeline {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+}
+
+.day-class {
+  display: flex;
+  align-items: stretch;
+  gap: 10px;
+  padding: 6px 0;
+}
+
+.day-time {
+  width: 64px;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+.day-time-end {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+
+.day-class-bar {
+  width: 3px;
+  border-radius: 2px;
+  background: var(--accent-dim);
+  flex-shrink: 0;
+}
+
+.day-class.is-now .day-class-bar {
+  background: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-glow-strong);
+}
+
+.day-class.is-past {
+  opacity: 0.55;
+}
+
+.day-class-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.day-class-name {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.day-now {
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.day-class-meta {
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+/* ── Due list ───────────────────────────────────────────────────────── */
+.day-due-list {
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.day-due {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-subtle);
+  border-radius: var(--radius);
+  background: var(--card);
+}
+
+.day-due.is-done .day-due-title {
+  text-decoration: line-through;
+  color: var(--text-muted);
+}
+
+.day-due-time {
+  width: 72px;
+  flex-shrink: 0;
+  font-family: 'JetBrains Mono', 'Consolas', monospace;
+  font-size: 11px;
+  color: var(--text-secondary);
+}
+
+.day-due-time.is-late {
+  color: var(--danger);
+}
+
+.day-due-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  flex-shrink: 0;
+}
+
+.day-due-dot.priority--high   { background: var(--priority-high); }
+.day-due-dot.priority--medium { background: var(--priority-medium); }
+.day-due-dot.priority--low    { background: var(--priority-low); }
+
+.day-due-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.day-due-title {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+}
+
+.day-due-meta {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--text-muted);
+}
+
+@media (max-width: 520px) {
+  .day-modal {
+    padding: 14px 14px 16px;
+  }
+}

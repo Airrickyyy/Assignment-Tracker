@@ -6,6 +6,7 @@ const EMPTY_FORM = {
   title: '',
   course: '',
   dueDate: '',
+  dueTime: '',
   priority: 'medium',
   estimatedHours: '',
   points: '',
@@ -17,6 +18,7 @@ function toFormValues(assignment) {
     title: assignment.title ?? '',
     course: assignment.course ?? '',
     dueDate: assignment.dueDate ?? '',
+    dueTime: assignment.dueTime ?? '',
     priority: assignment.priority ?? 'medium',
     estimatedHours: assignment.estimatedHours != null ? String(assignment.estimatedHours) : '',
     points: assignment.points != null ? String(assignment.points) : '',
@@ -85,6 +87,7 @@ function AssignmentModal({ mode, initial, onSave, onClose, defaultPriority = 'me
       title: flagged.title || form.title.trim(),
       course: form.course.trim(),
       dueDate: form.dueDate,
+      dueTime: form.dueTime || undefined,
       priority: flagged.priority ?? form.priority,
       description: form.description.trim(),
       estimatedHours: form.estimatedHours !== '' ? Number(form.estimatedHours) : null,
@@ -201,8 +204,21 @@ function AssignmentModal({ mode, initial, onSave, onClose, defaultPriority = 'me
             </div>
           </div>
 
-          {/* Est. Hours */}
-          <div className="form-row form-row--half">
+          {/* Due Time + Est. Hours */}
+          <div className="form-row">
+            <div className="form-field">
+              <label className="form-label" htmlFor="modal-dueTime">Due Time</label>
+              <input
+                id="modal-dueTime"
+                name="dueTime"
+                type="time"
+                className="form-input"
+                value={form.dueTime}
+                onChange={handleChange}
+                aria-describedby="modal-dueTime-hint"
+              />
+              <span id="modal-dueTime-hint" className="form-hint">Optional. Empty = due by end of day.</span>
+            </div>
             <div className="form-field">
               <label className="form-label" htmlFor="modal-estimatedHours">
                 Est. Hours

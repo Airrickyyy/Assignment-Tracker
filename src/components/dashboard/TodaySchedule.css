@@ -32,7 +32,7 @@
 }
 
 .schedule-time {
-  width: 54px;
+  width: 64px;
   display: flex;
   flex-direction: column;
   align-items: flex-end;
@@ -98,11 +98,6 @@
   background: var(--accent-bright);
 }
 
-.dot--task {
-  background: var(--border);
-  border: 1.5px solid var(--text-muted);
-}
-
 .dot--active {
   box-shadow: 0 0 0 3px var(--accent-glow);
 }
@@ -120,6 +115,9 @@
 }
 
 .schedule-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   font-size: 13px;
   font-weight: 500;
   color: var(--text);
@@ -131,8 +129,19 @@
   color: var(--text-muted);
 }
 
-.schedule-check {
-  width: 15px;
-  height: 15px;
-  flex-shrink: 0;
+.schedule-none {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--text-muted);
+}
+
+.schedule-none-link {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--accent);
+  text-decoration: underline;
+  text-underline-offset: 2px;
 }

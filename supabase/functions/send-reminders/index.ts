@@ -9,6 +9,7 @@
 
 import { createClient } from 'npm:@supabase/supabase-js@2'
 import webpush from 'npm:web-push@3.6.7'
+import { isHiddenCourse } from '../_shared/hiddenCourses.js'
 import {
   addDays,
   buildPushPayloads,
@@ -93,7 +94,15 @@ Deno.serve(async req => {
     .lte('due_date', addDays(todayUtc, 4))
   if (rowsErr) return json({ error: `assignments: ${rowsErr.message}` }, 500)
 
-  const assignments = (rows ?? []) as AssignmentRow[]
+  // Courses each user turned off in Settings get no reminders.
+  const { data: prefRows, error: prefErr } = await db
+    .from('user_preferences')
+    .select('user_id, hidden_courses')
+    .in('user_id', [...byUser.keys()])
+  if (prefErr) return json({ error: `preferences: ${prefErr.message}` }, 500)
+  const hiddenBy = new Map((prefRows ?? []).map(p => [p.user_id, p.hidden_courses ?? []]))
+  const assignments = ((rows ?? []) as AssignmentRow[])
+    .filter(a => !isHiddenCourse(a.course, hiddenBy.get(a.user_id)))
   const sentKeys = new Set<string>()
   if (assignments.length) {
     const { data: sentRows, error: sentErr } = await db

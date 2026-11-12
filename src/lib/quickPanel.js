@@ -5,6 +5,9 @@
 // Dates follow the app-wide convention: 'YYYY-MM-DD' strings compared as
 // strings, interpreted in the user's local time zone.
 
+import { compareDue, isPastDue } from './dueTime'
+import { formatTime } from './classSchedule'
+
 /** 'YYYY-MM-DD' for `date` in local time. */
 export function localDateStr(date) {
   const y = date.getFullYear()
@@ -31,7 +34,7 @@ const PRIORITY_RANK = { high: 0, medium: 1, low: 2 }
 
 function byDueThenPriority(a, b) {
   return (
-    a.dueDate.localeCompare(b.dueDate) ||
+    compareDue(a, b) ||
     (PRIORITY_RANK[a.priority] ?? 1) - (PRIORITY_RANK[b.priority] ?? 1) ||
     a.title.localeCompare(b.title)
   )
@@ -59,10 +62,11 @@ export function buildQuickPanelData(assignments, now = new Date()) {
 
   const open = assignments.filter(a => a.status !== 'completed').sort(byDueThenPriority)
 
-  const overdue     = open.filter(a => a.dueDate < today)
-  const dueToday    = open.filter(a => a.dueDate === today)
+  // An item due earlier today whose time has passed is overdue, not "today".
+  const overdue     = open.filter(a => isPastDue(a, now))
+  const dueToday    = open.filter(a => a.dueDate === today && !isPastDue(a, now))
   const dueTomorrow = open.filter(a => a.dueDate === tomorrow)
-  const upcoming    = open.filter(a => a.dueDate >= today)
+  const upcoming    = open.filter(a => a.dueDate >= today && !isPastDue(a, now))
   const next7       = upcoming.filter(a => a.dueDate <= weekAhead)
 
   const { start, end } = weekBounds(today)
@@ -84,8 +88,16 @@ export function buildQuickPanelData(assignments, now = new Date()) {
   }
 }
 
-/** Short relative due label: 'Today', 'Tomorrow', 'Thu', 'Oct 20', '2d overdue'. */
-export function dueLabel(dueDate, today) {
+/**
+ * Short relative due label: 'Today', 'Tomorrow', 'Thu', 'Oct 20', '2d overdue'.
+ * With a due time: 'Today 5:00 PM', 'Thu 11:59 PM'.
+ */
+export function dueLabel(dueDate, today, dueTime) {
+  const label = dateLabel(dueDate, today)
+  return dueTime && !label.endsWith('overdue') ? `${label} ${formatTime(dueTime)}` : label
+}
+
+function dateLabel(dueDate, today) {
   if (dueDate === today) return 'Today'
   const diff = Math.round(
     (new Date(dueDate + 'T00:00:00') - new Date(today + 'T00:00:00')) / 86_400_000,

@@ -31,6 +31,25 @@ const NAV_ITEMS = [
     ),
   },
   {
+    id: 'schedule',
+    label: 'Schedule',
+    icon: (
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" width="16" height="16" aria-hidden="true">
+        <circle cx="10" cy="10" r="7.5" />
+        <path d="M10 5.5V10l3 2" strokeLinecap="round" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
+    id: 'learning',
+    label: 'Learning',
+    icon: (
+      <svg viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.5" width="16" height="16" aria-hidden="true">
+        <path d="M3 5.5C5.5 4 8 4 10 5.5v11C8 15 5.5 15 3 16.5v-11zM17 5.5C14.5 4 12 4 10 5.5v11c2-1.5 4.5-1.5 7 0v-11z" strokeLinejoin="round" />
+      </svg>
+    ),
+  },
+  {
     id: 'progress',
     label: 'Progress',
     icon: (

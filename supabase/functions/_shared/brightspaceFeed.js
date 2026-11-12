@@ -119,6 +119,15 @@ function localDate(date, timeZone) {
   }).format(date)
 }
 
+/** 'HH:MM' (24 h) for `date` in `timeZone`. */
+function localClock(date, timeZone) {
+  const parts = new Intl.DateTimeFormat('en-GB', {
+    timeZone, hour: '2-digit', minute: '2-digit', hourCycle: 'h23',
+  }).formatToParts(date)
+  const get = type => parts.find(p => p.type === type).value
+  return `${get('hour')}:${get('minute')}`
+}
+
 function localTime(date, timeZone) {
   return new Intl.DateTimeFormat('en-US', {
     timeZone, hour: 'numeric', minute: '2-digit',
@@ -159,7 +168,8 @@ function eventInstant(e) {
  * Pick this term's real deadlines from parsed feed events.
  *
  * Returns [{ uid, title, course, dueDate, dueAt, past, description }]:
- * - dueDate: 'YYYY-MM-DD' in `timeZone` (JARVIS stores dates, not times).
+ * - dueDate: 'YYYY-MM-DD' in `timeZone`; dueTime: 'HH:MM' there, or null
+ *   for all-day events.
  * - dueAt:   ISO instant, or null for all-day events.
  * - past:    the deadline has already passed (imported as completed).
  */
@@ -203,6 +213,7 @@ export function selectDueItems(events, { now, timeZone }) {
       // Non-course org units ("EHS: Laboratory Safety Training") keep their name.
       course: courseCode(e.location) || e.location.slice(0, 60),
       dueDate,
+      dueTime: at ? localClock(at, timeZone) : null,
       dueAt: at ? at.toISOString() : null,
       past,
       description: lines.join('\n'),
@@ -233,7 +244,7 @@ export function selectDueItems(events, { now, timeZone }) {
 /**
  * Decide what a sync writes.
  *
- * `links` maps feed uid → { assignment_id, synced_title, synced_due_date }
+ * `links` maps feed uid → { assignment_id, synced_title, synced_due_date, synced_due_time }
  * for every item imported before. assignment_id is null when the user deleted
  * the assignment — it stays deleted.
  *
@@ -254,6 +265,9 @@ export function planSync(items, links) {
 
     const patch = {}
     if (item.dueDate !== link.synced_due_date) patch.due_date = item.dueDate
+    // Imports from before due times (migration 010) have no synced time: the
+    // first sync after it fills in the real deadline time.
+    if (item.dueTime !== (link.synced_due_time?.slice(0, 5) ?? null)) patch.due_time = item.dueTime
     if (item.title !== link.synced_title) patch.title = item.title
     if (Object.keys(patch).length) updates.push({ item, assignmentId: link.assignment_id, patch })
     else unchanged++

@@ -16,6 +16,7 @@
 
 import { createClient, type SupabaseClient } from 'npm:@supabase/supabase-js@2'
 import { planCalendarSync } from '../_shared/googleCalendarSync.js'
+import { withoutHiddenCourses } from '../_shared/hiddenCourses.js'
 
 const SUPABASE_URL         = Deno.env.get('SUPABASE_URL') ?? ''
 const SERVICE_ROLE_KEY     = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? ''
@@ -188,10 +189,10 @@ async function syncLink(db: SupabaseClient, link: Link): Promise<SyncResult> {
 
   const [{ data: assignments, error: aErr }, { data: prefs }] = await Promise.all([
     db.from('assignments')
-      .select('id, title, course, due_date, status, priority, description')
+      .select('id, title, course, due_date, due_time, status, priority, description')
       .eq('user_id', link.user_id),
     db.from('user_preferences')
-      .select('course_colors')
+      .select('course_colors, hidden_courses')
       .eq('user_id', link.user_id)
       .maybeSingle(),
   ])
@@ -210,7 +211,9 @@ async function syncLink(db: SupabaseClient, link: Link): Promise<SyncResult> {
     events = []
   }
 
-  const plan = planCalendarSync(assignments ?? [], events, {
+  // Turned-off courses (Settings) get no events; existing ones are removed.
+  const shown = withoutHiddenCourses(assignments ?? [], prefs?.hidden_courses ?? [])
+  const plan = planCalendarSync(shown, events, {
     courseColors: prefs?.course_colors ?? {},
     today:        todayIn(link.time_zone),
   })

@@ -36,7 +36,11 @@ function AuthScreen({ isRecovery }) {
     if (password.length < 6) { setError('Password must be at least 6 characters.'); return }
     if (password !== confirm)  { setError('Passwords do not match.'); return }
     setLoading(true)
-    const { data, error } = await supabase.auth.signUp({ email, password })
+    // Confirmation link returns to whichever site the user signed up on
+    // (hosted or localhost) instead of Supabase's single Site URL.
+    const { data, error } = await supabase.auth.signUp({
+      email, password, options: { emailRedirectTo: window.location.origin },
+    })
     if (error) {
       setError(error.message)
     } else if (!data.session) {

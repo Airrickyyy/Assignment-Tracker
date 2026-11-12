@@ -166,6 +166,12 @@
 }
 
 /* Error text */
+.form-hint {
+  font-size: 11px;
+  color: var(--text-muted);
+  margin-top: -2px;
+}
+
 .form-error {
   font-size: 11px;
   color: var(--danger);

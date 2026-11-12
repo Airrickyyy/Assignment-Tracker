@@ -11,6 +11,9 @@ export const DEFAULT_SETTINGS = {
   overdueReminder: 'banner',
   desktopNotificationsEnabled: false,
   courseColors: {},
+  hiddenCourses: [],
+  // Days with no classes (reading week, holidays): [{ label, start, end }].
+  classBreaks: [],
 }
 
 function tryParse(raw) {

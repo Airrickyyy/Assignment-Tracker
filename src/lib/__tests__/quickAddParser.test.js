@@ -98,9 +98,19 @@ describe('parseQuickAdd', () => {
       },
     )
 
-    it('removes times from the title (JARVIS stores dates only)', () => {
-      expect(parse('lab due fri 11:59pm')).toMatchObject({ title: 'Lab', dueDate: '2026-10-30', time: '11:59pm' })
-      expect(parse('lab fri at 5pm').title).toBe('Lab')
+    it('keeps times as the due time, out of the title', () => {
+      expect(parse('lab due fri 11:59pm')).toMatchObject({ title: 'Lab', dueDate: '2026-10-30', dueTime: '23:59' })
+      expect(parse('lab fri at 5pm')).toMatchObject({ title: 'Lab', dueTime: '17:00' })
+    })
+
+    it.each([['9am', '09:00'], ['12am', '00:00'], ['12pm', '12:00'], ['8:30pm', '20:30'], ['17:05', '17:05'], ['noon', '12:00'], ['midnight', '23:59']])(
+      '"%s" → %s', (word, clock) => {
+        expect(parse(`quiz tmrw ${word}`).dueTime).toBe(clock)
+      },
+    )
+
+    it('ignores impossible times', () => {
+      expect(parse('quiz 13pm').dueTime).toBeNull()
     })
   })
 
