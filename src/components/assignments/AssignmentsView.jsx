@@ -4,7 +4,10 @@ import './AssignmentsView.css'
 import { CourseSwatch } from '../../lib/courseColors'
 import { compareDue, dueTimeSuffix } from '../../lib/dueTime'
 
-const FILTERS = ['all', 'pending', 'overdue', 'completed']
+// Upcoming first: what still needs doing matters more than what's done.
+// 'Upcoming' shows status 'pending' (not done, not past due).
+const FILTERS = ['pending', 'overdue', 'completed', 'all']
+const FILTER_LABELS = { pending: 'Upcoming', overdue: 'Overdue', completed: 'Completed', all: 'All' }
 
 function formatDate(dateStr) {
   return new Date(dateStr + 'T00:00:00').toLocaleDateString('en-US', {
@@ -30,8 +33,12 @@ function DeleteIcon() {
   )
 }
 
-function AssignmentsView({ assignments, assignmentsLoading = false, toggleAssignment, addAssignment, updateAssignment, deleteAssignment, settings = {} }) {
-  const [filter, setFilter] = useState('all')
+function AssignmentsView({ assignments, assignmentsLoading = false, toggleAssignment, addAssignment, updateAssignment, deleteAssignment, settings = {}, filter: filterProp, onFilterChange }) {
+  // Controlled by App when it passes `filter` (so "View overdue" can open
+  // the Overdue tab); otherwise local, starting on Upcoming.
+  const [localFilter, setLocalFilter] = useState('pending')
+  const filter = filterProp ?? localFilter
+  const setFilter = onFilterChange ?? setLocalFilter
   const [modalMode, setModalMode] = useState(null) // 'add' | 'edit'
   const [editingAssignment, setEditingAssignment] = useState(null)
   const [confirmDeleteId, setConfirmDeleteId] = useState(null)
@@ -82,7 +89,7 @@ function AssignmentsView({ assignments, assignmentsLoading = false, toggleAssign
                   className={`filter-tab ${filter === f ? 'active' : ''}`}
                   onClick={() => setFilter(f)}
                 >
-                  {f.charAt(0).toUpperCase() + f.slice(1)}
+                  {FILTER_LABELS[f]}
                 </button>
               ))}
             </div>

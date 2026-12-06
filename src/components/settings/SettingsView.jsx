@@ -18,6 +18,7 @@ import { isDesktopApp } from '../../lib/platform'
 import { showNotification } from '../../lib/notify'
 import { hiddenKey, normalizeCourseCode } from '../../../supabase/functions/_shared/hiddenCourses.js'
 import { isStartWithWindowsOn, setStartWithWindows } from '../../lib/desktop'
+import { installBlocker, uninstallBlocker } from '../../lib/appBlocker'
 import { appleInstallKind, canInstallApp, installApp, isInstalledApp, onInstallChange } from '../../lib/installApp'
 import './SettingsView.css'
 
@@ -250,6 +251,75 @@ export function InstallAppSection() {
           <button className="btn-notif-test" onClick={() => installApp()}>Install</button>
         )}
       </SettingsRow>
+    </SettingsSection>
+  )
+}
+
+/**
+ * Instagram/YouTube blocking (weekly learning list, Part 2). Desktop app on
+ * Windows only; one-time setup needs admin approval. Can't be removed while
+ * blocking is on: only finishing the list unblocks (user decision 2026-11-12).
+ */
+export function AppBlockingSection({ blocker, onChange }) {
+  const [busy,  setBusy]  = useState(false)
+  const [error, setError] = useState(null)
+
+  async function run(action) {
+    setError(null)
+    setBusy(true)
+    try {
+      onChange?.(await action())
+    } catch (err) {
+      setError(String(err?.message ?? err))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const description = "When last week's learning list isn't finished by Sunday 11:59 PM, Instagram and YouTube are blocked on this computer until it is."
+
+  if (!blocker?.supported) {
+    return (
+      <SettingsSection title="Instagram & YouTube Blocking" description={description}>
+        <SettingsRow label="Desktop app only" description="Blocking works in the JARVIS desktop app on Windows." />
+      </SettingsSection>
+    )
+  }
+
+  const blocking = blocker.requested || blocker.active
+  return (
+    <SettingsSection title="Instagram & YouTube Blocking" description={description}>
+      {!blocker.installed ? (
+        <SettingsRow
+          label="Not set up"
+          description="One-time setup. Windows asks for admin approval because blocking changes a system file (hosts)."
+        >
+          <button className="btn-notif-test" onClick={() => run(installBlocker)} disabled={busy}>
+            {busy ? 'Waiting for approval…' : 'Set up blocking'}
+          </button>
+        </SettingsRow>
+      ) : (
+        <SettingsRow
+          label={blocking ? 'Blocking now' : 'Ready'}
+          description={blocker.requested && !blocker.active
+            ? 'Starting: takes effect within a minute.'
+            : !blocker.requested && blocker.active
+              ? 'Unblocking: takes effect within a minute.'
+              : blocking
+                ? 'Finish your learning list to unblock.'
+                : 'Instagram and YouTube work normally. Removing the blocker asks for admin approval.'}
+        >
+          <button
+            className="btn-notif-test"
+            onClick={() => run(uninstallBlocker)}
+            disabled={busy || blocker.requested}
+            title={blocker.requested ? 'Finish your learning list first' : undefined}
+          >
+            {busy ? 'Waiting for approval…' : 'Remove blocker'}
+          </button>
+        </SettingsRow>
+      )}
+      {error && <p className="notif-hint bs-notice bs-notice--error" role="status">{error}</p>}
     </SettingsSection>
   )
 }
@@ -657,7 +727,7 @@ function GoogleCalendarSection() {
   )
 }
 
-function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBrightspaceSynced }) {
+function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBrightspaceSynced, blocker, onBlockerChange }) {
   function reset() {
     // Course colors, hidden courses and no-class days are kept: they're data, not a preference.
     updateSettings({
@@ -721,6 +791,7 @@ function SettingsView({ settings, updateSettings, pushStatus, courses = [], onBr
       </SettingsSection>
 
       {isDesktopApp ? <StartWithWindowsSection /> : <InstallAppSection />}
+      <AppBlockingSection blocker={blocker} onChange={onBlockerChange} />
 
       <CourseColorsSection
         courses={courses}

@@ -46,7 +46,7 @@ function ItemRow({ item, onToggle, onDelete, busy }) {
  * can only be checked off, not deleted: finishing them is what will
  * unblock apps once blocking exists (user decision 2026-11-12).
  */
-function LearningView({ items, loading, courses = [], onAdd, onToggle, onDelete, now = new Date() }) {
+function LearningView({ items, loading, courses = [], onAdd, onToggle, onDelete, blocker, now = new Date() }) {
   const [form, setForm] = useState(EMPTY_FORM)
   const [errors, setErrors] = useState({})
   const [busyId, setBusyId] = useState(null)
@@ -86,7 +86,9 @@ function LearningView({ items, loading, courses = [], onAdd, onToggle, onDelete,
         <section className="learn-overdue" aria-label="Unfinished from earlier weeks">
           <h2 className="learn-heading">Unfinished from earlier weeks</h2>
           <p className="learn-overdue-hint">
-            Check these off to clear them. Once app blocking is added, Instagram and YouTube stay blocked until they're done.
+            {blocker?.installed
+              ? 'Instagram and YouTube are blocked on this computer until these are checked off (it updates within a minute).'
+              : "Check these off to clear them. Set up blocking in Settings (desktop app) to block Instagram and YouTube until they're done."}
           </p>
           <ul className="learn-list">
             {status.overdue.map(item => (

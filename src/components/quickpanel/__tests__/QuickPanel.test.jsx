@@ -189,7 +189,20 @@ describe('QuickPanel Focus tab', () => {
     fireEvent.change(screen.getByLabelText('Working on'), { target: { value: 't' } })
     fireEvent.click(screen.getByRole('button', { name: '50 min' }))
     fireEvent.click(screen.getByRole('button', { name: 'Start focus' }))
-    expect(focus.start).toHaveBeenCalledWith({ minutes: 50, assignment: expect.objectContaining({ id: 't' }) })
+    expect(focus.start).toHaveBeenCalledWith({ minutes: 50, stopwatch: false, assignment: expect.objectContaining({ id: 't' }) })
+  })
+
+  it('starts a stopwatch and shows it counting up', () => {
+    const focus = fakeFocus()
+    renderPanel({ focus })
+    fireEvent.click(screen.getByRole('tab', { name: 'Focus' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Stopwatch' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Start stopwatch' }))
+    expect(focus.start).toHaveBeenCalledWith({ minutes: null, stopwatch: true, assignment: null })
+    cleanup()
+    const running = { ...fakeFocus({ id: 's', phase: 'focus', status: 'running', stopwatch: true, plannedMs: 8 * 3600000, label: '', course: '' }), elapsed: 3725000 }
+    renderPanel({ focus: running, initialTab: 'focus' })
+    expect(screen.getByRole('img', { name: /Stopwatch: 1:02:05/ })).toBeTruthy()
   })
 
   it('shows the countdown with pause and stop while running', () => {

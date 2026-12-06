@@ -54,6 +54,11 @@
       "icons/icon.icns",
       "icons/icon.ico"
     ],
-    "shortDescription": "JARVIS \u2014 assignments, deadlines and reminders"
+    "shortDescription": "JARVIS \u2014 assignments, deadlines and reminders",
+    "resources": {
+      "blocker/sync-block.ps1": "blocker/sync-block.ps1",
+      "blocker/install-blocker.ps1": "blocker/install-blocker.ps1",
+      "blocker/uninstall-blocker.ps1": "blocker/uninstall-blocker.ps1"
+    }
   }
 }

@@ -52,6 +52,16 @@ describe('focus timer state', () => {
   })
 })
 
+describe('stopwatch', () => {
+  it('counts up with an 8-hour cap and formats hours', () => {
+    const sw = startFocus({ stopwatch: true }, T0)
+    expect(sw).toMatchObject({ phase: 'focus', stopwatch: true, plannedMs: 8 * 60 * MIN })
+    expect(elapsedMs(sw, T0 + 62 * MIN + 5000)).toBe(62 * MIN + 5000)
+    expect(formatClock(62 * MIN + 5000, { roundUp: false })).toBe('1:02:05')
+    expect(sessionRecord(sw, T0 + 30 * MIN)).toMatchObject({ durationSeconds: 1800 })
+  })
+})
+
 describe('useFocusTimer', () => {
   beforeEach(() => {
     localStorage.clear()
@@ -83,6 +93,19 @@ describe('useFocusTimer', () => {
     expect(result.current.timer).toBeNull()
     expect(onPhaseEnd).toHaveBeenLastCalledWith({ phase: 'break' })
     expect(logSession).toHaveBeenCalledTimes(1) // breaks aren't logged
+  })
+
+  it('a stopwatch that hits its cap is logged and ends without a break', () => {
+    const logSession = vi.fn()
+    const onPhaseEnd = vi.fn()
+    const { result } = renderHook(() => useFocusTimer({ handleCompletion: true, logSession, onPhaseEnd }))
+    act(() => result.current.start({ stopwatch: true }))
+    act(() => vi.advanceTimersByTime(90 * MIN))
+    expect(result.current.elapsed).toBe(90 * MIN)
+    act(() => vi.advanceTimersByTime(8 * 60 * MIN - 90 * MIN + 1000))
+    expect(logSession).toHaveBeenCalledTimes(1)
+    expect(onPhaseEnd).toHaveBeenCalledWith({ phase: 'stopwatch' })
+    expect(result.current.timer).toBeNull()
   })
 
   it('non-owner windows never log completion themselves', () => {

@@ -2,6 +2,9 @@ import { useId, useMemo, useRef, useState } from 'react'
 import { buildQuickPanelData, dueLabel, shiftDays } from '../../lib/quickPanel'
 import { extractPriorityFlag, parseQuickAdd } from '../../lib/quickAddParser'
 import { BREAK_MIN, FOCUS_PRESETS_MIN, formatClock } from '../../lib/focusTimer'
+import { isDesktopApp } from '../../lib/platform'
+
+const STOPWATCH = 'stopwatch'
 import { formatTime, kindLabel, nowAndNext } from '../../lib/classSchedule'
 import { isPastDue } from '../../lib/dueTime'
 import './QuickPanel.css'
@@ -257,8 +260,10 @@ export function formatDuration(seconds) {
 
 function FocusTab({ focus, focusToday, assignments }) {
   const ids = useId()
-  const { timer, remaining } = focus
+  const { timer, remaining, elapsed } = focus
+  // A preset length in minutes, or STOPWATCH (counts up, no set length).
   const [minutes, setMinutes] = useState(FOCUS_PRESETS_MIN[0])
+  const stopwatch = minutes === STOPWATCH
   const [assignmentId, setAssignmentId] = useState('')
   const open = assignments.filter(a => a.status !== 'completed')
 
@@ -291,28 +296,47 @@ function FocusTab({ focus, focusToday, assignments }) {
               {m} min
             </button>
           ))}
+          <button
+            type="button"
+            className={`qp-chip${stopwatch ? ' is-active' : ''}`}
+            aria-pressed={stopwatch}
+            onClick={() => setMinutes(STOPWATCH)}
+          >
+            Stopwatch
+          </button>
         </div>
         <button
           type="button" className="qp-add-btn qp-focus-start"
-          onClick={() => focus.start({ minutes, assignment: open.find(a => String(a.id) === assignmentId) ?? null })}
+          onClick={() => focus.start({
+            minutes: stopwatch ? null : minutes,
+            stopwatch,
+            assignment: open.find(a => String(a.id) === assignmentId) ?? null,
+          })}
         >
-          Start focus
+          {stopwatch ? 'Start stopwatch' : 'Start focus'}
         </button>
-        <p className="qp-focus-hint">A {BREAK_MIN}-minute break starts automatically afterwards.</p>
+        <p className="qp-focus-hint">
+          {stopwatch
+            ? 'Counts up until you stop it. No break afterwards.'
+            : `A ${BREAK_MIN}-minute break starts automatically afterwards.`}
+          {isDesktopApp && ' Opening Instagram stops it.'}
+        </p>
         {todayLine}
       </div>
     )
   }
 
   const isBreak = timer.phase === 'break'
-  const title = isBreak ? 'Break' : (timer.label || 'Focus')
+  const isStopwatch = Boolean(timer.stopwatch)
+  const title = isBreak ? 'Break' : (timer.label || (isStopwatch ? 'Stopwatch' : 'Focus'))
+  // A stopwatch's ring fills once per hour.
   return (
     <div className="qp-focus qp-focus--active">
       <Ring
         size={168}
         tone={isBreak ? 'ok' : 'accent'}
-        fraction={remaining / timer.plannedMs}
-        value={formatClock(remaining)}
+        fraction={isStopwatch ? (elapsed % 3_600_000) / 3_600_000 : remaining / timer.plannedMs}
+        value={isStopwatch ? formatClock(elapsed, { roundUp: false }) : formatClock(remaining)}
         label={title}
         detail={isBreak ? 'Stretch, drink water' : (timer.course || (timer.status === 'paused' ? 'Paused' : 'Focusing'))}
       />

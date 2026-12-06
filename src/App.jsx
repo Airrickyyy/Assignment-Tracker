@@ -24,7 +24,9 @@ import {
 import { deriveReminders } from './lib/notifications'
 import { effectiveStatus, withEffectiveStatus } from './lib/assignmentStatus'
 import { useFocusTimer } from './lib/useFocusTimer'
-import { BREAK_MIN } from './lib/focusTimer'
+import { BREAK_MIN, STOPWATCH_MAX_HOURS, elapsedMs, loadTimer } from './lib/focusTimer'
+import { DISTRACTION_EVENT, pickQuote, setDistractionWatch } from './lib/distractionGuard'
+import DistractionQuote from './components/focus/DistractionQuote'
 import { fetchFocusSessions, flushFocusSessions, logFocusSession } from './lib/focusRepo'
 import { localDateStr, shiftDays } from './lib/quickPanel'
 import { useDesktopNotifications } from './lib/useDesktopNotifications'
@@ -32,13 +34,14 @@ import { usePushSubscription } from './lib/usePushSubscription'
 import { disablePush } from './lib/pushSubscription'
 import { isDesktopApp } from './lib/platform'
 import { showNotification } from './lib/notify'
-import { onDesktopEvent, toggleQuickPanelWindow } from './lib/desktop'
+import { onDesktopEvent, showMainWindow, toggleQuickPanelWindow } from './lib/desktop'
 import { CourseColorsProvider, ensureCourseColors, listCourses } from './lib/courseColors'
 import { fetchPreferences, upsertPreferences } from './lib/preferencesRepo'
 import { requestGoogleCalendarSync } from './lib/googleCalendarRepo'
 import { loadAssignments, loadSettings, saveSettings, DEFAULT_SETTINGS } from './lib/storage'
 import { deleteLearningItem, fetchLearningItems, insertLearningItem, setLearningItemDone } from './lib/learningRepo'
-import { shiftWeeks, weekStartOf } from './lib/learningList'
+import { learningStatus, shiftWeeks, weekStartOf } from './lib/learningList'
+import { UNSUPPORTED, getBlockerStatus, setBlockRequested } from './lib/appBlocker'
 import {
   deleteClassMeeting, fetchClassMeetings, insertClassMeetings, setTermForAllClasses, updateClassMeeting,
 } from './lib/scheduleRepo'
@@ -103,6 +106,7 @@ function App() {
   // ── Planner state ────────────────────────────────────────────────────────
   const [activeView,        setActiveView]        = useState(initialView)
   const [assignments,       setAssignments]       = useState([])
+  const [assignmentsFilter, setAssignmentsFilter] = useState('pending')
   const [assignmentsLoading,  setAssignmentsLoading] = useState(false)
   const [assignmentsLoaded,   setAssignmentsLoaded]  = useState(false)
   const [assignmentsError,    setAssignmentsError]   = useState(null)
@@ -412,6 +416,9 @@ function App() {
   // ── Weekly learning list (migration 014) ─────────────────────────────
   const [learningItems,        setLearningItems]        = useState([])
   const [learningItemsLoading, setLearningItemsLoading] = useState(false)
+  // User id whose items have loaded: blocking decisions wait for real data
+  // (a sign-out or failed load never unblocks).
+  const [learningLoadedFor,    setLearningLoadedFor]    = useState(null)
   const shownLearningItems = useMemo(() => withoutHiddenCourses(learningItems, hiddenCourses), [learningItems, hiddenCourses])
 
   useEffect(() => {
@@ -420,7 +427,7 @@ function App() {
     setLearningItemsLoading(true)
     // Unfinished items from any week + the last 8 weeks of finished ones. One request.
     fetchLearningItems(shiftWeeks(weekStartOf(new Date()), -8))
-      .then(list => { if (!cancelled) setLearningItems(list) })
+      .then(list => { if (!cancelled) { setLearningItems(list); setLearningLoadedFor(sessionUserId) } })
       .catch(err => { if (!cancelled) setCrudError(`Could not load your learning list: ${err.message}`) })
       .finally(() => { if (!cancelled) setLearningItemsLoading(false) })
     return () => { cancelled = true }
@@ -461,6 +468,24 @@ function App() {
       return false
     }
   }
+
+  // ── Instagram/YouTube blocking (desktop, Windows) ──────────────────────
+  // Unfinished items from a past week → ask the local blocker to block;
+  // finishing them → unblock. Uses all items (turning a course off doesn't
+  // unblock). notifTick re-checks every 5 min, so a new week's block starts
+  // within 5 min of Monday 12:00 AM. Local file only — no Supabase requests.
+  const [blockerStatus, setBlockerStatus] = useState(UNSUPPORTED)
+  useEffect(() => {
+    getBlockerStatus().then(setBlockerStatus).catch(() => {})
+  }, [])
+  const shouldBlock = useMemo(
+    () => learningStatus(learningItems, new Date()).wouldBlock,
+    [learningItems, notifTick],
+  )
+  useEffect(() => {
+    if (!blockerStatus.installed || !sessionUserId || learningLoadedFor !== sessionUserId) return
+    setBlockRequested(shouldBlock).then(setBlockerStatus).catch(() => {})
+  }, [shouldBlock, blockerStatus.installed, sessionUserId, learningLoadedFor])
 
   // No-class days live in preferences (saved only when the user changes them).
   const classBreaks = settings.classBreaks ?? []
@@ -536,6 +561,13 @@ function App() {
     },
     onPhaseEnd: ({ phase }) => {
       if (!notificationsOn) return
+      if (phase === 'stopwatch') {
+        showNotification('Stopwatch stopped', {
+          body: `It ran for ${STOPWATCH_MAX_HOURS} hours, so JARVIS stopped and saved it.`,
+          tag: 'jarvis-focus',
+        })
+        return
+      }
       showNotification(phase === 'focus' ? 'Focus session complete' : 'Break over', {
         body: phase === 'focus'
           ? `Nice work. Take a ${BREAK_MIN}-minute break.`
@@ -544,6 +576,39 @@ function App() {
       })
     },
   })
+
+  // Instagram during focus (desktop app): the shell watches the window in front
+  // only while a focus timer/stopwatch is running (local, no Supabase). On a
+  // hit: stop + log the session, bring JARVIS forward with a quote, and toast
+  // the quote too (Windows may refuse to bring a background app to the front).
+  const [distraction, setDistraction] = useState(null)
+  const focusRunning = focus.timer?.phase === 'focus' && focus.timer.status === 'running'
+  useEffect(() => {
+    if (!isDesktopApp) return
+    setDistractionWatch(focusRunning && Boolean(sessionUserId)).catch(() => {})
+  }, [focusRunning, sessionUserId])
+  useEffect(() => () => { setDistractionWatch(false).catch(() => {}) }, [])
+
+  const stopFocus = focus.stop
+  useEffect(() => onDesktopEvent(DISTRACTION_EVENT, () => {
+    const current = loadTimer()
+    if (current?.phase !== 'focus') return
+    const quote = pickQuote()
+    setDistraction({
+      quote,
+      focusedMs: elapsedMs(current, Date.now()),
+      restart: {
+        stopwatch: Boolean(current.stopwatch),
+        minutes: Math.round(current.plannedMs / 60_000),
+        assignment: current.assignmentId
+          ? { id: current.assignmentId, title: current.label, course: current.course }
+          : null,
+      },
+    })
+    stopFocus()
+    showMainWindow()
+    showNotification('Instagram? Focus stopped.', { body: `“${quote.text}” — ${quote.author}`, tag: 'jarvis-focus' })
+  }), [stopFocus])
 
   // Re-check the logged totals when another window (desktop Quick Panel)
   // finishes or stops a session.
@@ -601,6 +666,10 @@ function App() {
       if (Date.now() - lastFetch < FOCUS_REFETCH_MS) return
       lastFetch = Date.now()
       fetchAssignments().then(setAssignments).catch(() => {})
+      // Items checked off on another device or the web version (blocking
+      // depends on them). Same 30 s throttle: at most one extra request.
+      fetchLearningItems(shiftWeeks(weekStartOf(new Date()), -8)).then(setLearningItems).catch(() => {})
+      getBlockerStatus().then(setBlockerStatus).catch(() => {})
     }
     window.addEventListener('focus', onFocus)
     return () => window.removeEventListener('focus', onFocus)
@@ -650,6 +719,13 @@ function App() {
     </div>
   ) : null
 
+  // Links into Assignments can pick its tab ('overdue', 'pending', …);
+  // without one it opens on Upcoming.
+  function navigate(view, filter) {
+    setActiveView(view)
+    if (view === 'assignments') setAssignmentsFilter(filter ?? 'pending')
+  }
+
   const views = {
     dashboard: (
       <Dashboard
@@ -658,7 +734,7 @@ function App() {
         classBreaks={classBreaks}
         toggleAssignment={toggleAssignment}
         settings={settings}
-        onNavigate={setActiveView}
+        onNavigate={navigate}
       />
     ),
     assignments: (
@@ -670,6 +746,8 @@ function App() {
         updateAssignment={updateAssignment}
         deleteAssignment={deleteAssignment}
         settings={settings}
+        filter={assignmentsFilter}
+        onFilterChange={setAssignmentsFilter}
       />
     ),
     calendar: <CalendarView assignments={viewAssignments} classMeetings={shownMeetings} classBreaks={classBreaks} />,
@@ -695,6 +773,7 @@ function App() {
         onAdd={addLearningItem}
         onToggle={toggleLearningItem}
         onDelete={removeLearningItem}
+        blocker={blockerStatus}
       />
     ),
     progress: <ProgressView focusSessions={focusSessions} assignments={viewAssignments} error={focusError} />,
@@ -704,6 +783,8 @@ function App() {
         updateSettings={updateSettings}
         pushStatus={pushStatus}
         courses={listCourses(assignments)}
+        blocker={blockerStatus}
+        onBlockerChange={setBlockerStatus}
         onBrightspaceSynced={() => {
           fetchAssignments().then(setAssignments).catch(() => {})
           requestGoogleCalendarSync()
@@ -720,7 +801,7 @@ function App() {
         onSignOut={signOut}
         banner={banner}
         reminders={reminders}
-        onNavigate={setActiveView}
+        onNavigate={navigate}
         onOpenQuickPanel={openQuickPanel}
       >
         {views[activeView]}
@@ -740,6 +821,14 @@ function App() {
         classMeetings={shownMeetings}
         classBreaks={classBreaks}
       />
+      {distraction && (
+        <DistractionQuote
+          quote={distraction.quote}
+          focusedMs={distraction.focusedMs}
+          onRestart={() => { focus.start(distraction.restart); setDistraction(null) }}
+          onClose={() => setDistraction(null)}
+        />
+      )}
     </CourseColorsProvider>
   )
 }

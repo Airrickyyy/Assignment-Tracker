@@ -11,12 +11,16 @@
 //     elapsedBefore,  // ms accumulated before the current running segment
 //     segmentStart,   // epoch ms the current segment began (null while paused)
 //     startedAt,      // ISO time the focus phase first started
+//     stopwatch,      // true = counts up with no set length (capped at
+//                     // STOPWATCH_MAX_HOURS); ends without a break
 //     assignmentId, course, label,
 //   }
 
 export const FOCUS_PRESETS_MIN = [25, 50]
 export const BREAK_MIN = 5
 export const MIN_LOGGED_SECONDS = 60
+/** A forgotten stopwatch stops itself (and logs) after this long. */
+export const STOPWATCH_MAX_HOURS = 8
 
 const STORAGE_KEY = 'jarvis_focus_timer'
 
@@ -48,12 +52,14 @@ export function finishAt(timer) {
   return timer.segmentStart + timer.plannedMs - timer.elapsedBefore
 }
 
-export function startFocus({ minutes, assignment = null }, now) {
+/** Start a focus timer (`minutes`) or, with `stopwatch: true`, a count-up stopwatch. */
+export function startFocus({ minutes, stopwatch = false, assignment = null }, now) {
   return {
     id: newId(),
     phase: 'focus',
     status: 'running',
-    plannedMs: minutes * 60_000,
+    stopwatch: Boolean(stopwatch),
+    plannedMs: stopwatch ? STOPWATCH_MAX_HOURS * 3_600_000 : minutes * 60_000,
     elapsedBefore: 0,
     segmentStart: now,
     startedAt: new Date(now).toISOString(),
@@ -108,11 +114,13 @@ export function sessionRecord(timer, now) {
   }
 }
 
-export function formatClock(ms) {
-  const total = Math.max(0, Math.ceil(ms / 1000))
-  const m = Math.floor(total / 60)
+export function formatClock(ms, { roundUp = true } = {}) {
+  const total = Math.max(0, (roundUp ? Math.ceil : Math.floor)(ms / 1000))
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
   const s = total % 60
-  return `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  const mmss = `${String(m).padStart(2, '0')}:${String(s).padStart(2, '0')}`
+  return h ? `${h}:${mmss}` : mmss
 }
 
 // ── Persistence ──────────────────────────────────────────────────────────────

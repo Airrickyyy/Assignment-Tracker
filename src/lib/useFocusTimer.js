@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import {
   FOCUS_TIMER_STORAGE_KEY,
+  elapsedMs,
   finishAt,
   isFinished,
   loadTimer,
@@ -66,11 +67,12 @@ export function useFocusTimer({ handleCompletion = false, logSession, onPhaseEnd
     if (timer.phase === 'focus') {
       const record = sessionRecord(timer, t)
       if (record) callbacks.current.logSession?.(record)
-      setTimer(late ? null : startBreak(t))
+      // A stopwatch that hit its cap just ends; timers roll into a break.
+      setTimer(late || timer.stopwatch ? null : startBreak(t))
     } else {
       setTimer(null)
     }
-    if (!late) callbacks.current.onPhaseEnd?.({ phase: timer.phase })
+    if (!late) callbacks.current.onPhaseEnd?.({ phase: timer.stopwatch ? 'stopwatch' : timer.phase })
   }, [handleCompletion, timer, now, setTimer])
 
   const start = useCallback(opts => setTimer(startFocus(opts, Date.now())), [setTimer])
@@ -85,5 +87,10 @@ export function useFocusTimer({ handleCompletion = false, logSession, onPhaseEnd
     setTimer(null)
   }, [setTimer, timer])
 
-  return { timer, remaining: remainingMs(timer, now), start, pause, resume, stop }
+  return {
+    timer,
+    remaining: remainingMs(timer, now),
+    elapsed: elapsedMs(timer, now),
+    start, pause, resume, stop,
+  }
 }

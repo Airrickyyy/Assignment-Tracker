@@ -36,7 +36,7 @@ function Dashboard({ assignments, classMeetings = [], classBreaks = [], toggleAs
               {overdue} overdue assignment{overdue !== 1 ? 's' : ''} need{overdue === 1 ? 's' : ''} attention
             </span>
           </div>
-          <button className="overdue-banner-btn" onClick={() => onNavigate?.('assignments')}>
+          <button className="overdue-banner-btn" onClick={() => onNavigate?.('assignments', 'overdue')}>
             View overdue
           </button>
         </div>

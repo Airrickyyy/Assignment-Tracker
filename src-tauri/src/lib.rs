@@ -12,6 +12,9 @@
 // uses tauri-plugin-autostart; that launch passes AUTOSTART_ARG and stays in
 // the tray instead of opening the main window.
 
+mod blocker;
+mod distraction;
+
 use tauri::{
     menu::{Menu, MenuItem},
     tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent},
@@ -200,7 +203,15 @@ pub fn run() {
                 }
             }
         })
-        .invoke_handler(tauri::generate_handler![toggle_quick_panel, show_main])
+        .invoke_handler(tauri::generate_handler![
+            toggle_quick_panel,
+            show_main,
+            blocker::blocker_status,
+            blocker::blocker_set_requested,
+            blocker::blocker_install,
+            blocker::blocker_uninstall,
+            distraction::distraction_watch,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running JARVIS");
 }

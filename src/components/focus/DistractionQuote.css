@@ -1,0 +1,32 @@
+.distraction-modal {
+  max-width: 440px;
+  padding: 24px 24px 20px;
+  gap: 14px;
+}
+
+.distraction-kicker {
+  font-size: 11px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--accent-bright);
+}
+
+.distraction-quote { margin: 0; }
+.distraction-quote p {
+  font-size: 20px;
+  line-height: 1.4;
+  color: var(--text);
+  font-weight: 500;
+}
+.distraction-quote footer {
+  margin-top: 8px;
+  font-size: 13px;
+  color: var(--text-muted, var(--text));
+  opacity: 0.8;
+}
+
+.distraction-detail { font-size: 13px; color: var(--text); opacity: 0.85; }
+.distraction-detail strong { font-weight: 600; }
+
+.distraction-actions { display: flex; gap: 8px; flex-wrap: wrap; }

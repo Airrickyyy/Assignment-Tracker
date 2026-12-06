@@ -82,9 +82,9 @@ function NotificationBell({ reminders = EMPTY_REMINDERS, onNavigate }) {
     return () => document.removeEventListener('keydown', onKey)
   }, [open])
 
-  function handleItemClick() {
+  function handleItemClick(filter) {
     setOpen(false)
-    onNavigate?.('assignments')
+    onNavigate?.('assignments', filter)
   }
 
   function handleViewAll() {
@@ -145,7 +145,7 @@ function NotificationBell({ reminders = EMPTY_REMINDERS, onNavigate }) {
                       Overdue · {overdue.length}
                     </span>
                     {overdue.map(a => (
-                      <NotifItem key={a.id} assignment={a} type="overdue" onClick={handleItemClick} />
+                      <NotifItem key={a.id} assignment={a} type="overdue" onClick={() => handleItemClick('overdue')} />
                     ))}
                   </div>
                 )}
@@ -155,7 +155,7 @@ function NotificationBell({ reminders = EMPTY_REMINDERS, onNavigate }) {
                       Upcoming · {upcoming.length}
                     </span>
                     {upcoming.map(a => (
-                      <NotifItem key={a.id} assignment={a} type="upcoming" onClick={handleItemClick} />
+                      <NotifItem key={a.id} assignment={a} type="upcoming" onClick={() => handleItemClick('pending')} />
                     ))}
                   </div>
                 )}
